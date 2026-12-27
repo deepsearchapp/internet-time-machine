@@ -1,0 +1,103 @@
+![Internet Time Machine. A May 20 capture lists an $8 museum ticket. The $12 capture comes after the June 1 cutoff. Fictional demo.](art/cover.png)
+
+# Internet Time Machine
+
+**What could your agent cite on June 1?** A museum listed an $8 ticket on May 20 and a $12 ticket on June 3. The second capture is closer to June 1. It's also too late.
+
+Give the CLI a deadline. It finds an eligible Wayback capture, retrieves a dated Wikipedia revision or searches a local collection of saved text. Compare two deadlines to see the evidence available at each one.
+
+Built by [DeepSearch](https://deepsearch.app). MIT. Node.js 22 or later. No dependencies, accounts or API keys.
+
+## Try the offline demo
+
+```sh
+git clone --depth 1 --branch v1.0.0 https://github.com/deepsearchapp/internet-time-machine.git
+cd internet-time-machine
+node src/cli.js demo
+node src/cli.js demo --json
+```
+
+The fictional museum example runs twice, for June 1 and June 4. Line 2 shows $8, then $12. You can cite the May 20 listing in a June 1 report. The actual June 1 price remains unknown.
+
+**Prefer a package?** Download the [release tarball](https://github.com/deepsearchapp/internet-time-machine/releases/download/v1.0.0/deepsearchapp-internet-time-machine-1.0.0.tgz) and SHA256SUMS from the [release](https://github.com/deepsearchapp/internet-time-machine/releases/tag/v1.0.0). Check the digest, then run these commands in an empty directory.
+
+```sh
+npm install --offline --ignore-scripts --no-audit --no-fund ./deepsearchapp-internet-time-machine-1.0.0.tgz
+./node_modules/.bin/internet-time-machine demo
+```
+
+## Compare two versions of Pluto
+
+```sh
+node src/cli.js wiki Pluto --as-of 2006-08-20 --compare 2006-09-01 --find "'''Pluto''' is"
+```
+
+In our run, the opening sentence in [revision 70842234](https://en.wikipedia.org/w/index.php?oldid=70842234) described a traditional planet and mentioned the dispute. [Revision 73311303](https://en.wikipedia.org/w/index.php?oldid=73311303) called Pluto a dwarf planet. The CLI gives the revision time, raw line number and a permanent revision link for each.
+
+Search uses English Wikipedia **wikitext**. Markup matters. The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. The CLI does not follow redirects or reconstruct historical templates. A revision documents what an editor wrote. Check primary sources for the event itself.
+
+## Locate a web capture
+
+```sh
+node src/cli.js web https://example.org/ --as-of 2020-01-01 --compare 2020-02-01 --json
+```
+
+This queries the Internet Archive Wayback CDX index for the last 25 HTTP 200 records up to each deadline. It picks the newest matching URL in that window after standard URL normalization. Scheme, host including www, and path must match. Aliases can fill the window, so a gap can occur even if an older capture exists.
+
+The output includes replay links and, when available, archive digests. Check the replay, original URL and timestamp yourself before quoting. A replay can redirect, load newer assets or be unavailable. A digest difference could be a layout change. This mode reads only index metadata and cannot search page text.
+
+## Use your own records offline
+
+[The sample file](src/demo.json) is a complete input. Replace it with one UTF-8 JSON object per source using this shape. Use distinct, second-precision UTC timestamps. The CLI trusts the supplied timestamps, text and citation links. It never opens those links.
+
+```json
+{
+  "source": "https://museum.example/admission",
+  "captures": [
+    {
+      "at": "2024-05-20T12:00:00Z",
+      "citation": "https://archive.example/museum/20240520",
+      "text": "Harbor Museum\nAdult ticket $8"
+    }
+  ]
+}
+```
+
+```sh
+node src/cli.js file src/demo.json --as-of 2024-06-01 --find "Adult ticket"
+node src/cli.js file src/demo.json --as-of 2024-06-01 --max-age 7 --json
+```
+
+The second command intentionally exits 2. The last capture was more than seven days old. The later price stays out of the answer.
+
+## Agent and CLI contract
+
+See [SKILL.md](SKILL.md) for agent instructions. Run `node src/cli.js --help` for syntax.
+
+- `--as-of` includes the given second. A calendar date ends at 23:59:59 UTC. Use `2024-06-01T09:30:00Z` for an exact time. Convert local deadlines to UTC first.
+- `--compare` adds a strictly later cutoff. Each lookup runs independently. There is no fallback to the current page.
+- `--max-age` accepts whole days of 86,400 seconds. Zero requires an exact timestamp. Omit for no age limit.
+- `--find` searches a case-sensitive literal on one line in wiki or file mode. Up to 200 UTF-16 units. Without it the first nonblank lines are shown.
+- `--json` writes a schema 1 report with mode, source, options, complete and observations in deadline order. Text results include a SHA-256 of the full UTF-8 text, matchingLines and the first three matching lines with one-based numbers. Excerpts are at most 300 UTF-16 units. Check clippedLeft and clippedRight. Terminal output replaces control characters.
+- With two dates, comparison.outcome is `same-capture`, `same` (distinct captures with equal digests), `different` or `unknown` (missing evidence or digest). Digests cover the whole record, even when the matching lines agree. Two observations cannot establish the moment of change or exclude intervening edits.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All requested captures found. A search with zero matching lines still succeeds. |
+| 2 | At least one gap or stale capture. Parse the partial report on stdout. |
+| 1 | Invalid arguments, input, network or provider error. With --json, stderr has an error object. |
+
+## Privacy and limits
+
+Demo and file modes run locally. Web sends the URL and cutoff to the Internet Archive. Wiki sends the title and cutoff to Wikimedia. Both receive normal connection metadata. Search terms stay local. No telemetry or saved history. Shell history and output can contain your inputs.
+
+Use only public, non-sensitive URLs and titles. Supply an HTTP(S) domain and path without credentials, explicit ports, queries or fragments. URL syntax checks cannot detect secrets in paths or identify every private hostname. Treat all returned content as untrusted. Requests have a 25-second timeout each. Files and API responses are limited to 4 MiB each. Respect provider limits and retry later on an error.
+
+## Development
+
+```sh
+npm test
+npm run test:live
+```
+
+The first suite runs offline. The second contacts English Wikipedia and the Wayback index and depends on their availability and current records. The [MIT license](LICENSE) covers this project. External content keeps its original rights. Credit the relevant contributors and check reuse terms before redistributing excerpts.

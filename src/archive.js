@@ -1,0 +1,131 @@
+import { createHash } from 'node:crypto'
+
+export function requireThat(pass, message) {
+  if (!pass) throw new Error(message)
+}
+
+export function instant(value, allowDay = false) {
+  const v = allowDay && /^\d{4}-\d\d-\d\d$/.test(value) ? value + 'T23:59:59Z' : value
+  requireThat(
+    typeof v === 'string' &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(v) &&
+      Number.isFinite(Date.parse(v)) &&
+      new Date(v).toISOString() === v.slice(0, -1) + '.000Z',
+    'Expected a valid UTC timestamp YYYY-MM-DDTHH:mm:ssZ' + (allowDay ? ' or date YYYY-MM-DD' : ''),
+  )
+  return v
+}
+
+export function publicUrl(raw) {
+  const error = 'Use a public HTTP(S) domain and path without credentials, port, query or fragment'
+  requireThat(
+    typeof raw === 'string' &&
+      raw.length <= 2048 &&
+      /^https?:\/\/[^/:@?#\\]+(?:\/[^?#\\]*)?$/i.test(raw) &&
+      !/[\s\p{C}]/u.test(raw),
+    error,
+  )
+  let u
+  try {
+    u = new URL(raw)
+  } catch {
+    throw new Error(error)
+  }
+  requireThat(
+    /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(u.hostname) &&
+      !/\.(local|localhost|internal|lan|home|onion|invalid|test)$/.test(u.hostname),
+    error,
+  )
+  return u.href
+}
+
+export function localArchive(data) {
+  const source = publicUrl(data?.source)
+  requireThat(Array.isArray(data.captures), 'Expected a captures array')
+  const seen = new Set()
+  const records = data.captures
+    .map((row) => {
+      const at = instant(row?.at)
+      requireThat(!seen.has(at), 'Ambiguous duplicate timestamp')
+      seen.add(at)
+      requireThat(typeof row.text === 'string', 'Expected text for each capture')
+      return { at, text: row.text, citation: publicUrl(row.citation) }
+    })
+    .sort((a, b) => b.at.localeCompare(a.at))
+  return { source, lookup: async (cutoff) => records.find((row) => row.at <= cutoff) }
+}
+
+// Return exact, bounded excerpts, including the match even deep in a long line.
+function excerpts(text, find) {
+  const lines = []
+  let count = 0,
+    number = 0
+  for (const line of text.split(/\r\n?|\n/)) {
+    number++
+    const position = find ? line.indexOf(find) : line.search(/\S/)
+    if (position < 0) continue
+    count++
+    if (lines.length >= 3) continue
+    let start = Math.max(position - 72, 0)
+    if (/[\uDC00-\uDFFF]/.test(line[start])) start--
+    let end = Math.min(start + 300, line.length)
+    if (/[\uD800-\uDBFF]/.test(line[end - 1])) end--
+    lines.push({
+      number,
+      excerpt: line.slice(start, end),
+      clippedLeft: start > 0,
+      clippedRight: end < line.length,
+    })
+  }
+  return { matchingLines: count, lines }
+}
+
+export async function research(archive, { mode, cutoffs, maxAgeDays, find }) {
+  const observations = []
+  for (const cutoff of cutoffs) {
+    const row = await archive.lookup(cutoff)
+    if (!row) {
+      observations.push({ cutoff, status: 'gap' })
+      continue
+    }
+    requireThat(instant(row.at) <= cutoff, 'Archive returned a future capture')
+    const ageSeconds = (Date.parse(cutoff) - Date.parse(row.at)) / 1000
+    if (maxAgeDays != null && ageSeconds > maxAgeDays * 86400) {
+      observations.push({ cutoff, status: 'stale', at: row.at, ageSeconds })
+      continue
+    }
+    const { text, ...metadata } = row
+    const result = { cutoff, status: 'found', ageSeconds, ...metadata }
+    if (text !== undefined) {
+      result.sha256 = createHash('sha256').update(text).digest('hex')
+      Object.assign(result, excerpts(text, find))
+    }
+    observations.push(result)
+  }
+  const complete = observations.every((o) => o.status === 'found')
+  const report = {
+    schema: 1,
+    mode,
+    source: archive.source,
+    find,
+    maxAgeDays,
+    complete,
+    observations,
+  }
+  if (observations.length === 2) {
+    const [a, b] = observations
+    const field = mode === 'web' ? 'archiveDigest' : 'sha256'
+    report.comparison = {
+      field,
+      outcome:
+        !complete || !a[field] || !b[field]
+          ? 'unknown'
+          : a.at === b.at && a.revision === b.revision && a[field] === b[field]
+            ? 'same-capture'
+            : a[field] === b[field]
+              ? 'same'
+              : 'different',
+    }
+  }
+  return report
+}

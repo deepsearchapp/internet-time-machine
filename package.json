@@ -1,0 +1,13 @@
+{
+  "name": "@deepsearchapp/internet-time-machine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Find a web capture by a deadline or compare archived text with line-level citations.",
+  "type": "module",
+  "bin": { "internet-time-machine": "src/cli.js" },
+  "engines": { "node": ">=22" },
+  "license": "MIT",
+  "repository": "github:deepsearchapp/internet-time-machine",
+  "scripts": { "test": "node --test test/*.test.js", "test:live": "node test/live.js" },
+  "files": ["src", "SKILL.md", "art/cover.png"]
+}

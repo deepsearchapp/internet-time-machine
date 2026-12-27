@@ -1,0 +1,7 @@
+{
+  "source": "https://museum.example/admission",
+  "captures": [
+    {"at":"2024-05-20T12:00:00Z","citation":"https://archive.example/museum/20240520","text":"Harbor Museum\nAdult ticket $8\nUnder 12 free"},
+    {"at":"2024-06-03T09:00:00Z","citation":"https://archive.example/museum/20240603","text":"Harbor Museum\nAdult ticket $12\nUnder 12 free"}
+  ]
+}

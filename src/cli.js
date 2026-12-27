@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+import { open } from 'node:fs/promises'
+import { instant, localArchive, requireThat, research } from './archive.js'
+import { limit, web, wiki } from './providers.js'
+
+const help = `Internet Time Machine 1.0.0
+
+  internet-time-machine demo [--json]
+  internet-time-machine web URL --as-of DATE [options]
+  internet-time-machine wiki TITLE --as-of DATE [options]
+  internet-time-machine file PATH --as-of DATE [options]
+
+  --compare DATE    Add a later cutoff
+  --max-age DAYS    Reject older captures (whole days)
+  --find TEXT       Show lines containing this literal text (wiki and file only)
+  --json            Emit a single JSON object
+
+Dates end at 23:59:59 UTC. For an exact second use YYYY-MM-DDTHH:mm:ssZ.
+web queries the Wayback index. wiki reads English Wikipedia wikitext.
+demo and file run offline. Exit 0 complete, 2 gap or stale, 1 error.`
+
+async function readArchive(path) {
+  const file = await open(path, 'r')
+  try {
+    const stat = await file.stat()
+    requireThat(stat.isFile() && stat.size <= limit, 'Expected a regular JSON file up to 4 MiB')
+    let data
+    try {
+      data = JSON.parse(await file.readFile('utf8'))
+    } catch {
+      throw new Error('Cannot read local JSON')
+    }
+    return localArchive(data)
+  } finally {
+    await file.close()
+  }
+}
+
+function render(report) {
+  const out = [
+    report.mode === 'demo'
+      ? 'Harbor Museum · fictional offline demo'
+      : report.mode + ' · ' + report.source,
+  ]
+  for (const o of report.observations) {
+    out.push('', 'As of ' + o.cutoff)
+    if (o.status === 'gap') {
+      out.push('  No eligible capture returned.')
+      continue
+    }
+    const hours = Math.floor(o.ageSeconds / 3600)
+    out.push(
+      '  ' + o.at + '  (' + Math.floor(hours / 24) + 'd ' + (hours % 24) + 'h before cutoff)',
+    )
+    if (o.status === 'stale') {
+      out.push('  Too old to use.')
+      continue
+    }
+    if (o.lines) {
+      for (const line of o.lines)
+        out.push(
+          '  L' +
+            line.number +
+            '  ' +
+            (line.clippedLeft ? '…' : '') +
+            line.excerpt +
+            (line.clippedRight ? '…' : ''),
+        )
+      if (!o.lines.length) out.push('  No matching lines in this text.')
+      if (o.matchingLines > o.lines.length)
+        out.push('  Showing 3 of ' + o.matchingLines + ' lines.')
+    } else out.push('  Wayback digest  ' + (o.archiveDigest ?? 'unavailable'))
+    out.push('  ' + o.citation)
+  }
+  if (report.comparison) out.push('', report.comparison.field + ' · ' + report.comparison.outcome)
+  out.push(
+    report.mode === 'web'
+      ? 'Index only. Check the replay and its date before quoting.'
+      : 'Capture dates alone cannot establish when a fact changed.',
+  )
+  return out.join('\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\p{Cf}]/gu, '�')
+}
+
+const args = process.argv.slice(2)
+const json = args.includes('--json')
+async function run() {
+  requireThat(args.filter((x) => x === '--json').length <= 1, 'Duplicate --json')
+  const [mode, target, ...rest] = args.filter((arg) => arg !== '--json')
+  if (!mode || mode === '--help' || mode === '-h') {
+    console.log(json ? JSON.stringify({ help }) : help)
+    return
+  }
+  let archive, options
+  if (mode === 'demo') {
+    requireThat(target === undefined, 'demo accepts only --json')
+    archive = await readArchive(new URL('demo.json', import.meta.url))
+    options = {
+      mode,
+      cutoffs: ['2024-06-01', '2024-06-04'].map((day) => instant(day, true)),
+      find: 'Adult ticket',
+    }
+  } else {
+    requireThat(
+      ['wiki', 'web', 'file'].includes(mode) && target && !target.startsWith('--'),
+      'Expected web URL, wiki TITLE or file PATH. Try --help',
+    )
+    const flags = new Map()
+    while (rest.length) {
+      const key = rest.shift(),
+        value = rest.shift()
+      requireThat(
+        ['--as-of', '--compare', '--max-age', '--find'].includes(key) &&
+          !flags.has(key) &&
+          value?.trim() &&
+          !value.startsWith('--'),
+        'Unknown, duplicate or incomplete option. Try --help',
+      )
+      flags.set(key, value)
+    }
+    const cutoffs = [instant(flags.get('--as-of'), true)]
+    if (flags.has('--compare')) {
+      cutoffs.push(instant(flags.get('--compare'), true))
+      requireThat(cutoffs[1] > cutoffs[0], '--compare must follow --as-of')
+    }
+    const find = flags.get('--find')
+    requireThat(
+      !find || (mode !== 'web' && find.length <= 200 && !/[\p{C}]/u.test(find)),
+      '--find requires wiki or file and up to 200 printable characters',
+    )
+    const days = flags.get('--max-age')
+    requireThat(!days || /^\d{1,7}$/.test(days), 'Expected whole days for --max-age')
+    options = { mode, cutoffs, find, maxAgeDays: days ? Number(days) : undefined }
+    archive =
+      mode === 'wiki' ? wiki(target) : mode === 'web' ? web(target) : await readArchive(target)
+  }
+  const report = await research(archive, options)
+  console.log(json ? JSON.stringify(report, null, 2) : render(report))
+  process.exitCode = report.complete ? 0 : 2
+}
+
+run().catch((error) => {
+  const message =
+    error.name === 'TimeoutError'
+      ? 'Archive request timed out'
+      : error.syscall
+        ? 'Cannot open archive file'
+        : error.message
+  console.error(json ? JSON.stringify({ error: message }) : message)
+  process.exitCode = 1
+})
