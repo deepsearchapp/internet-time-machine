@@ -1,4 +1,4 @@
-![Internet Time Machine. A May 20 capture lists an $8 museum ticket. The $12 capture comes after the June 1 cutoff. Fictional demo.](art/cover.png)
+![Internet Time Machine: a mouse pointer trapped in amber](art/cover.jpg)
 
 # Internet Time Machine
 

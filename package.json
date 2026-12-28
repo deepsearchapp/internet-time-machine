@@ -9,5 +9,5 @@
   "license": "MIT",
   "repository": "github:deepsearchapp/internet-time-machine",
   "scripts": { "test": "node --test test/*.test.js", "test:live": "node test/live.js" },
-  "files": ["src", "SKILL.md", "art/cover.png"]
+  "files": ["src", "SKILL.md", "art/cover.jpg"]
 }
