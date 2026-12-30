@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -268,4 +269,11 @@ test('terminal output neutralizes archive control codes', async () => {
   } finally {
     await rm(dir, { recursive: true })
   }
+})
+
+test('--version matches package.json', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+  const result = spawnSync(process.execPath, ['src/cli.js', '--version'], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout.trim(), version)
 })

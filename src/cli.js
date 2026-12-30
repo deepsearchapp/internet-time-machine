@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { instant, localArchive, requireThat, research } from './archive.js'
 import { limit, web, wiki } from './providers.js'
@@ -14,6 +15,7 @@ const help = `Internet Time Machine 1.0.0
   --max-age DAYS    Reject older captures (whole days)
   --find TEXT       Show lines containing this literal text (wiki and file only)
   --json            Emit a single JSON object
+  --version         Print the version
 
 Dates end at 23:59:59 UTC. For an exact second use YYYY-MM-DDTHH:mm:ssZ.
 web queries the Wayback index. wiki reads English Wikipedia wikitext.
@@ -88,6 +90,11 @@ async function run() {
   const [mode, target, ...rest] = args.filter((arg) => arg !== '--json')
   if (!mode || mode === '--help' || mode === '-h') {
     console.log(json ? JSON.stringify({ help }) : help)
+    return
+  }
+  if (mode === '--version') {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
+    console.log(json ? JSON.stringify({ version }) : version)
     return
   }
   let archive, options
