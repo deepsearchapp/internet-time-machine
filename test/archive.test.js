@@ -119,6 +119,39 @@ test('exact CDX URL, status and cutoff even with unsorted aliases', async () => 
   assert.equal(r.at, '2024-05-30T11:00:00Z')
   assert.equal(r.citation, 'https://web.archive.org/web/20240530110000/https://example.org/')
 })
+test('a default port in the index is the same address, another port is not', async () => {
+  for (const [address, recorded] of [
+    ['http://example.org/', 'http://example.org:80/'],
+    [source, 'https://example.org:443/'],
+  ]) {
+    const a = web(address, async () => [
+      header,
+      cdx('20010531131321', recorded),
+      cdx('20010601000000', address.replace('org/', 'org:8080/')),
+    ])
+    const r = await a.lookup(cutoff)
+    assert.equal(r.at, '2001-05-31T13:13:21Z')
+    assert.equal(r.citation, 'https://web.archive.org/web/20010531131321/' + address)
+  }
+})
+test('a gap names another address that was captured in time', async () => {
+  const a = web(source, async () => [
+    header,
+    cdx('20240501000000', 'http://www.example.org/'),
+    cdx('20240530110000', 'http://example.org:80/'),
+    cdx('20240531000000', 'http://user:secret@example.org/'),
+    cdx('20240602000000', 'http://later.example.org/'),
+  ])
+  const r = await research(a, { mode: 'web', cutoffs: [cutoff] })
+  assert.equal(r.complete, false)
+  assert.deepEqual(r.observations, [
+    {
+      cutoff,
+      status: 'gap',
+      note: 'The index has a capture of http://example.org/ from 2024-05-30T11:00:00Z. Try that address.',
+    },
+  ])
+})
 test('unknown digests cannot prove equality', async () => {
   const a = web(source, async () => [header, cdx('20240101000000', source, '-')])
   assert.equal((await research(a, { ...common, mode: 'web' })).comparison.outcome, 'unknown')
@@ -146,6 +179,15 @@ test('conflicting captures', async () => {
     ]).lookup(cutoff),
   )
 })
+test('older captures that conflict do not hide a newer one', async () => {
+  const a = web(source, async () => [
+    header,
+    cdx('20240101000000'),
+    cdx('20240101000000', source, 'B'.repeat(32)),
+    cdx('20240530110000', source, 'C'.repeat(32)),
+  ])
+  assert.equal((await a.lookup(cutoff)).at, '2024-05-30T11:00:00Z')
+})
 const pages = (page) => ({ query: { pages: [{ ns: 0, pageid: 12, ...page }] } })
 const rev = {
   revid: 11,
@@ -165,6 +207,30 @@ test('Wikipedia pins the revision and keeps search terms local', async () => {
 })
 test('no revisions yet', async () => {
   assert.equal(await wiki('A', async () => pages({})).lookup(cutoff), undefined)
+})
+test('a gap names the article that a renamed title points to', async () => {
+  const urls = []
+  const a = wiki('Swaziland', async (url) => {
+    urls.push(new URL(url))
+    return url.searchParams.has('redirects')
+      ? { query: { redirects: [{ from: 'Swaziland', to: 'Eswatini' }] } }
+      : pages({ redirect: true })
+  })
+  assert.deepEqual(await a.lookup(cutoff), {
+    note: 'This title now redirects to "Eswatini". Try that title.',
+  })
+  assert.equal(urls.length, 2)
+  assert.equal(urls[1].searchParams.get('titles'), 'Swaziland')
+})
+test('a missing title and a redirect revision are explained', async () => {
+  const absent = wiki('Plutoo', async () => ({ query: { pages: [{ ns: 0, missing: true }] } }))
+  assert.match((await absent.lookup(cutoff)).note, /no article with this title/)
+  const content = '#REDIRECT [[Charles, Prince of Wales#Early life]]'
+  const old = { ...rev, slots: { main: { content, contentmodel: 'wikitext' } } }
+  const a = wiki('Prince Charles', async () => pages({ revisions: [old] }))
+  const [o] = (await research(a, { mode: 'wiki', cutoffs: [cutoff], find: 'born' })).observations
+  assert.equal(o.status, 'found')
+  assert.match(o.note, /only a redirect to "Charles, Prince of Wales"/)
 })
 test('future revisions are never evidence', async () => {
   const a = wiki('A', async () => pages({ revisions: [{ ...rev, timestamp: later }] }))
@@ -206,6 +272,16 @@ test('transport blocks redirects, HTTP errors and invalid or oversized bodies', 
     getJson(source, async () => new Response('x'.repeat(limit + 1))),
     /4 MiB/,
   )
+})
+test('only a refused lookup says that a retry will not help', async () => {
+  for (const [status, message] of [
+    [403, /403.*will not help/],
+    [429, /429.*Try again later/],
+  ])
+    await assert.rejects(
+      getJson(source, async () => new Response('', { status })),
+      message,
+    )
 })
 test('offline demo returns both exact prices and the full text comparison', () => {
   const r = cli('demo', '--json')
