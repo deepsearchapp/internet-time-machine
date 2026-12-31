@@ -84,8 +84,8 @@ export async function research(archive, { mode, cutoffs, maxAgeDays, find }) {
   const observations = []
   for (const cutoff of cutoffs) {
     const row = await archive.lookup(cutoff)
-    if (!row) {
-      observations.push({ cutoff, status: 'gap' })
+    if (!row?.at) {
+      observations.push({ cutoff, status: 'gap', ...row })
       continue
     }
     requireThat(instant(row.at) <= cutoff, 'Archive returned a future capture')

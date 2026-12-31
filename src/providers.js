@@ -12,7 +12,14 @@ export async function getJson(url, request = fetch) {
       Accept: 'application/json',
     },
   })
-  requireThat(response.ok, 'Archive HTTP ' + response.status + '. Try again later.')
+  requireThat(
+    response.ok,
+    'Archive HTTP ' +
+      response.status +
+      (response.status === 403
+        ? '. The archive refused this lookup. Trying again will not help.'
+        : '. Try again later.'),
+  )
   const chunks = []
   let size = 0
   for await (const chunk of response.body) {
@@ -41,10 +48,11 @@ export function web(raw, get = getJson) {
     async lookup(cutoff) {
       const url = new URL('https://web.archive.org/cdx/search/cdx')
       const fl = 'timestamp,original,digest,statuscode'
+      const to = cutoff.replace(/\D/g, '')
       url.search = new URLSearchParams({
         url: source,
         output: 'json',
-        to: cutoff.replace(/\D/g, ''),
+        to,
         limit: '-25',
         filter: 'statuscode:200',
         fl,
@@ -53,32 +61,38 @@ export function web(raw, get = getJson) {
       requireThat(Array.isArray(rows), 'Unexpected Wayback response')
       if (!rows.length) return
       requireThat(Array.isArray(rows[0]) && rows[0].join(',') === fl, 'Unexpected CDX columns')
-      let latest
+      let latest, other, conflict
       for (const row of rows.slice(1)) {
         requireThat(Array.isArray(row) && row.length === 4, 'Incomplete CDX row')
         const [stamp, original, digest, status] = row
         if (status !== '200') continue
-        let normalized
+        let address
         try {
-          normalized = publicUrl(original)
+          // Early captures list the default port. URL parsing drops it.
+          address = publicUrl(new URL(original).href)
         } catch {
           continue
         }
-        if (normalized !== source) continue
+        if (address !== source) {
+          if (stamp <= to && !(stamp < other?.stamp)) other = { stamp, address }
+          continue
+        }
         const at = timestamp(stamp)
         if (at > cutoff || (latest && at < latest.at)) continue
         const archiveDigest =
           typeof digest === 'string' && /^[A-Z2-7]{32}$/.test(digest) ? digest : null
-        requireThat(
-          at !== latest?.at || latest.archiveDigest === archiveDigest,
-          'Conflicting captures at the same second',
-        )
+        if (at === latest?.at && archiveDigest !== latest.archiveDigest) conflict = at
         latest = {
           at,
           archiveDigest,
           citation: 'https://web.archive.org/web/' + stamp + '/' + source,
         }
       }
+      requireThat(!latest || latest.at !== conflict, 'Conflicting captures at the same second')
+      if (!latest && other)
+        return {
+          note: `The index has a capture of ${other.address} from ${timestamp(other.stamp)}. Try that address.`,
+        }
       return latest
     },
   }
@@ -99,7 +113,7 @@ export function wiki(source, get = getJson) {
       const url = new URL('https://en.wikipedia.org/w/api.php')
       url.search = new URLSearchParams({
         action: 'query',
-        prop: 'revisions',
+        prop: 'revisions|info',
         titles: source,
         rvstart: cutoff,
         rvlimit: 1,
@@ -116,7 +130,7 @@ export function wiki(source, get = getJson) {
       )
       const page = pages[0]
       requireThat(page?.ns === 0 && !page.invalid, 'Expected a main namespace article')
-      if (page.missing) return
+      if (page.missing) return { note: 'English Wikipedia has no article with this title now.' }
       requireThat(
         Number.isSafeInteger(page.pageid) &&
           page.pageid > 0 &&
@@ -124,7 +138,22 @@ export function wiki(source, get = getJson) {
         'Missing or changed Wikipedia page ID',
       )
       pageId = page.pageid
-      if (page.revisions === undefined || page.revisions?.length === 0) return
+      if (page.revisions === undefined || page.revisions?.length === 0) {
+        if (!page.redirect) return
+        url.search = new URLSearchParams({
+          action: 'query',
+          titles: source,
+          redirects: 1,
+          formatversion: 2,
+          format: 'json',
+        })
+        const target = (await get(url))?.query?.redirects?.at(-1)?.to
+        requireThat(
+          typeof target === 'string' && !/\p{C}/u.test(target),
+          'Wikipedia API could not resolve a redirect',
+        )
+        return { note: `This title now redirects to "${target}". Try that title.` }
+      }
       const rev = page.revisions?.[0]
       const main = rev?.slots?.main
       requireThat(
@@ -134,8 +163,10 @@ export function wiki(source, get = getJson) {
           typeof main.content === 'string',
         'Revision content unavailable',
       )
+      const target = main.content.match(/^\s*#redirect\s*:?\s*\[\[([^[\]|#\n]{1,255})/i)?.[1].trim()
       return {
         at: instant(rev.timestamp),
+        note: target && `This revision is only a redirect to "${target}". Try that title.`,
         text: main.content,
         pageId,
         revision: rev.revid,

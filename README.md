@@ -34,7 +34,7 @@ node src/cli.js wiki Pluto --as-of 2006-08-20 --compare 2006-09-01 --find "'''Pl
 
 In our run, the opening sentence in [revision 70842234](https://en.wikipedia.org/w/index.php?oldid=70842234) described a traditional planet and mentioned the dispute. [Revision 73311303](https://en.wikipedia.org/w/index.php?oldid=73311303) called Pluto a dwarf planet. The CLI gives the revision time, raw line number and a permanent revision link for each.
 
-Search uses English Wikipedia **wikitext**. Markup matters. The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. The CLI does not follow redirects or reconstruct historical templates. A revision documents what an editor wrote. Check primary sources for the event itself.
+Search uses English Wikipedia **wikitext**. Markup matters. The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. The CLI does not follow redirects or reconstruct historical templates. If a title leads only to a redirect, as after a rename, a `note` names the article to look up. A revision documents what an editor wrote. Check primary sources for the event itself.
 
 ## Locate a web capture
 
@@ -42,7 +42,7 @@ Search uses English Wikipedia **wikitext**. Markup matters. The current article 
 node src/cli.js web https://example.org/ --as-of 2020-01-01 --compare 2020-02-01 --json
 ```
 
-This queries the Internet Archive Wayback CDX index for the last 25 HTTP 200 records up to each deadline. It picks the newest matching URL in that window after standard URL normalization. Scheme, host including www, and path must match. Aliases can fill the window, so a gap can occur even if an older capture exists.
+This queries the Internet Archive Wayback CDX index for the last 25 HTTP 200 records up to each deadline. It picks the newest matching URL in that window after standard URL normalization. Scheme, host including www, and path must match. Aliases can fill the window, so a gap can occur even if an older capture exists. The gap then has a `note` with the newest alias, such as the http:// address of a site that has since moved to https://.
 
 The output includes replay links and, when available, archive digests. Check the replay, original URL and timestamp yourself before quoting. A replay can redirect, load newer assets or be unavailable. A digest difference could be a layout change. This mode reads only index metadata and cannot search page text.
 
@@ -78,7 +78,7 @@ See [SKILL.md](SKILL.md) for agent instructions. Run `node src/cli.js --help` fo
 - `--compare` adds a strictly later cutoff. Each lookup runs independently. There is no fallback to the current page.
 - `--max-age` accepts whole days of 86,400 seconds. Zero requires an exact timestamp. Omit for no age limit.
 - `--find` searches a case-sensitive literal on one line in wiki or file mode. Up to 200 UTF-16 units. Without it the first nonblank lines are shown.
-- `--json` writes a schema 1 report with mode, source, options, complete and observations in deadline order. Text results include a SHA-256 of the full UTF-8 text, matchingLines and the first three matching lines with one-based numbers. Excerpts are at most 300 UTF-16 units. Check clippedLeft and clippedRight. Terminal output replaces control characters.
+- `--json` writes a schema 1 report with mode, source, options, complete and observations in deadline order. Text results include a SHA-256 of the full UTF-8 text, matchingLines and the first three matching lines with one-based numbers. Excerpts are at most 300 UTF-16 units. Check clippedLeft and clippedRight. An optional `note` explains a gap or a redirect and names the address or title to try. Terminal output replaces control characters.
 - With two dates, comparison.outcome is `same-capture`, `same` (distinct captures with equal digests), `different` or `unknown` (missing evidence or digest). Digests cover the whole record, even when the matching lines agree. Two observations cannot establish the moment of change or exclude intervening edits.
 
 | Exit | Meaning |

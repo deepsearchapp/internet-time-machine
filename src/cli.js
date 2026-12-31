@@ -48,6 +48,7 @@ function render(report) {
     out.push('', 'As of ' + o.cutoff)
     if (o.status === 'gap') {
       out.push('  No eligible capture returned.')
+      if (o.note) out.push('  ' + o.note)
       continue
     }
     const hours = Math.floor(o.ageSeconds / 3600)
@@ -72,6 +73,7 @@ function render(report) {
       if (o.matchingLines > o.lines.length)
         out.push('  Showing 3 of ' + o.matchingLines + ' lines.')
     } else out.push('  Wayback digest  ' + (o.archiveDigest ?? 'unavailable'))
+    if (o.note) out.push('  ' + o.note)
     out.push('  ' + o.citation)
   }
   if (report.comparison) out.push('', report.comparison.field + ' · ' + report.comparison.outcome)

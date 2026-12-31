@@ -22,3 +22,14 @@ const index = await research(web('https://example.org/'), {
 assert.ok(index.complete)
 assert.ok(index.observations[0].citation.endsWith('/https://example.org/'))
 console.log('Wayback', index.observations[0].citation)
+
+const early = await research(web('http://www.nytimes.com/'), {
+  mode: 'web',
+  cutoffs: ['2001-06-01T23:59:59Z'],
+})
+assert.ok(early.complete)
+console.log('Early Wayback', early.observations[0].citation)
+
+const renamed = await research(wiki('Swaziland'), { mode: 'wiki', cutoffs: ['2015-01-01T23:59:59Z'] })
+assert.match(renamed.observations[0].note, /Eswatini/)
+console.log('Renamed article', renamed.observations[0].note)
