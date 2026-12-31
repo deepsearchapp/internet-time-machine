@@ -1,4 +1,5 @@
 import { instant, publicUrl, requireThat } from './archive.js'
+import { readable } from './wikitext.js'
 
 export const limit = 4 * 1024 * 1024
 export async function getJson(url, request = fetch) {
@@ -39,72 +40,127 @@ function timestamp(raw) {
   return instant(raw.replace(/(....)(..)(..)(..)(..)(..)/, '$1-$2-$3T$4:$5:$6Z'))
 }
 
+// Ask the index for the last 25 records up to a time that match every filter.
+async function captures(get, source, to, ...filters) {
+  const url = new URL('https://web.archive.org/cdx/search/cdx')
+  const fl = 'timestamp,original,digest,statuscode'
+  url.search = new URLSearchParams([
+    ['url', source],
+    ['output', 'json'],
+    ['to', to],
+    ['limit', '-25'],
+    ...filters.map((filter) => ['filter', filter]),
+    ['fl', fl],
+  ])
+  const rows = await get(url)
+  requireThat(Array.isArray(rows), 'Unexpected Wayback response')
+  if (!rows.length) return []
+  requireThat(Array.isArray(rows[0]) && rows[0].join(',') === fl, 'Unexpected CDX columns')
+  return rows.slice(1).map((row) => {
+    requireThat(Array.isArray(row) && row.length === 4, 'Incomplete CDX row')
+    const [stamp, original, digest, status] = row
+    let address
+    try {
+      // Early captures list the default port. URL parsing drops it.
+      address = publicUrl(new URL(original).href)
+    } catch {}
+    return { stamp, address, status, digest: /^[A-Z2-7]{32}$/.test(digest) ? digest : null }
+  })
+}
+
 export function web(raw, get = getJson) {
   const source = publicUrl(raw)
   requireThat(!source.includes('*'), 'Use a single URL without wildcards')
   requireThat(!new URL(source).hostname.endsWith('.example'), 'Use file mode for example domains')
+  const port = source.startsWith('https:') ? '(:443)?' : '(:80)?'
+  const exact = source
+    .replace(/[.+$^()|[\]{}]/g, '\\$&')
+    .replace(/^(https?:\/\/[^/]+)/, (site) => '(?i)' + site + port)
   return {
     source,
     async lookup(cutoff) {
-      const url = new URL('https://web.archive.org/cdx/search/cdx')
-      const fl = 'timestamp,original,digest,statuscode'
       const to = cutoff.replace(/\D/g, '')
-      url.search = new URLSearchParams({
-        url: source,
-        output: 'json',
-        to,
-        limit: '-25',
-        filter: 'statuscode:200',
-        fl,
-      })
-      const rows = await get(url)
-      requireThat(Array.isArray(rows), 'Unexpected Wayback response')
-      if (!rows.length) return
-      requireThat(Array.isArray(rows[0]) && rows[0].join(',') === fl, 'Unexpected CDX columns')
-      let latest, other, conflict
-      for (const row of rows.slice(1)) {
-        requireThat(Array.isArray(row) && row.length === 4, 'Incomplete CDX row')
-        const [stamp, original, digest, status] = row
-        if (status !== '200') continue
-        let address
-        try {
-          // Early captures list the default port. URL parsing drops it.
-          address = publicUrl(new URL(original).href)
-        } catch {
-          continue
-        }
-        if (address !== source) {
-          if (stamp <= to && !(stamp < other?.stamp)) other = { stamp, address }
-          continue
-        }
-        const at = timestamp(stamp)
-        if (at > cutoff || (latest && at < latest.at)) continue
-        const archiveDigest =
-          typeof digest === 'string' && /^[A-Z2-7]{32}$/.test(digest) ? digest : null
-        if (at === latest?.at && archiveDigest !== latest.archiveDigest) conflict = at
-        latest = {
-          at,
-          archiveDigest,
-          citation: 'https://web.archive.org/web/' + stamp + '/' + source,
-        }
+      const query = (...filters) => captures(get, source, to, ...filters)
+      const here = (row) => row.address === source
+      const newest = (list) => list.reduce((a, b) => (b.stamp < a?.stamp ? a : b), undefined)
+
+      let rows = await query('statuscode:200|-')
+      // Other forms of the address, such as http:// for https://, can take up all 25 records.
+      if (rows.length >= 25 && !rows.some(here))
+        rows = [...rows, ...(await query('statuscode:200|-', 'original:' + exact))]
+
+      // A visit that found nothing new has no status of its own. Its digest tells whether the
+      // earlier content was a page, because redirects and errors can stay the same too.
+      const pages = new Set()
+      const learn = (list) => {
+        for (const { status, digest } of list) if (status === '200' && digest) pages.add(digest)
       }
-      requireThat(!latest || latest.at !== conflict, 'Conflicting captures at the same second')
-      if (!latest && other)
-        return {
-          note: `The index has a capture of ${other.address} from ${timestamp(other.stamp)}. Try that address.`,
-        }
-      return latest
+      learn(rows)
+      const usable = (row) =>
+        row.address &&
+        row.stamp <= to &&
+        (row.status === '200' || (row.status === '-' && pages.has(row.digest)))
+      let latest = newest(rows.filter((row) => here(row) && usable(row)))
+      const unclear = rows.filter(
+        (row) => here(row) && !usable(row) && row.digest && !(row.stamp < latest?.stamp),
+      )
+      if (unclear.length) {
+        const digests = [...new Set(unclear.map((row) => row.digest))]
+        learn(await query('statuscode:200', 'digest:' + digests.join('|')))
+        latest = newest(rows.filter((row) => here(row) && usable(row)))
+      }
+      if (!latest && rows.length >= 25)
+        latest = newest((await query('statuscode:200', 'original:' + exact)).filter(here))
+      if (!latest) {
+        const other = newest(rows.filter(usable))
+        if (other)
+          return {
+            note: `The index has a capture of ${other.address} from ${timestamp(other.stamp)}. Try that address.`,
+          }
+        const last = newest(
+          (await query()).filter((row) => here(row) && row.stamp <= to && /^[3-5]/.test(row.status)),
+        )
+        return (
+          last && {
+            note: `The index has only redirects and errors for this address. The newest is a ${last.status} from ${timestamp(last.stamp)}. Its replay shows where a redirect led: https://web.archive.org/web/${last.stamp}/${source}`,
+          }
+        )
+      }
+      requireThat(
+        !rows.some(
+          (row) => here(row) && usable(row) && row.stamp === latest.stamp && row.digest !== latest.digest,
+        ),
+        'Conflicting captures at the same second',
+      )
+      return {
+        at: timestamp(latest.stamp),
+        archiveDigest: latest.digest,
+        revisit: latest.status === '-' || undefined,
+        citation: 'https://web.archive.org/web/' + latest.stamp + '/' + source,
+      }
     },
   }
 }
 
-export function wiki(source, get = getJson) {
+// Accept the address of an article in place of its title.
+function articleTitle(input) {
+  const [, path] = /^(?:https?:\/\/)?en\.(?:m\.)?wikipedia\.org\/wiki\/([^?#]+)/i.exec(input) ?? []
+  requireThat(path || !/^https?:/i.test(input), 'Supply one English Wikipedia article title or link')
+  try {
+    return path ? decodeURIComponent(path).replaceAll('_', ' ') : input
+  } catch {
+    throw new Error('Supply one English Wikipedia article title or link')
+  }
+}
+
+export function wiki(input, get = getJson) {
+  const source = typeof input === 'string' ? articleTitle(input.trim()) : input
   requireThat(
     typeof source === 'string' &&
       source.trim() &&
       source.length <= 255 &&
       !/[\p{C}|#]/u.test(source),
-    'Supply one English Wikipedia article title',
+    'Supply one English Wikipedia article title or link',
   )
   let pageId
   return {
@@ -168,6 +224,7 @@ export function wiki(source, get = getJson) {
         at: instant(rev.timestamp),
         note: target && `This revision is only a redirect to "${target}". Try that title.`,
         text: main.content,
+        view: readable(main.content),
         pageId,
         revision: rev.revid,
         citation: 'https://en.wikipedia.org/w/index.php?oldid=' + rev.revid,
