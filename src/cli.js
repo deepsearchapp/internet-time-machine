@@ -28,7 +28,9 @@ async function readArchive(path) {
     requireThat(stat.isFile() && stat.size <= limit, 'Expected a regular JSON file up to 4 MiB')
     let data
     try {
-      data = JSON.parse(await file.readFile('utf8'))
+      const bytes = await file.readFile()
+      const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8'
+      data = JSON.parse(new TextDecoder(encoding, { fatal: true }).decode(bytes))
     } catch {
       throw new Error('Cannot read local JSON')
     }

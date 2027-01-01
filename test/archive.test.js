@@ -455,6 +455,28 @@ test('file mode reports no secrets on parse or file errors', () => {
   assert.equal(r.status, 1)
   assert.doesNotMatch(r.stderr, /secret/)
 })
+test('file mode reads what Windows PowerShell saves and refuses other encodings', async () => {
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = await mkdtemp(join(tmpdir(), 'itm-'))
+  try {
+    const path = join(dir, 'data.json')
+    const json = JSON.stringify({ source, captures: [{ ...row, text: 'Café open' }] })
+    const read = async (text, encoding) => {
+      await writeFile(path, text, encoding)
+      return cli('file', path, '--as-of', cutoff, '--find', 'Café', '--json')
+    }
+    for (const encoding of ['utf8', 'utf16le']) {
+      const r = await read('\ufeff' + json, encoding)
+      assert.equal(r.status, 0, r.stderr)
+      assert.equal(JSON.parse(r.stdout).observations[0].lines[0].excerpt, 'Café open')
+    }
+    assert.equal((await read(json, 'latin1')).status, 1)
+  } finally {
+    await rm(dir, { recursive: true })
+  }
+})
 test('terminal output neutralizes archive control codes', async () => {
   const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
   const { tmpdir } = await import('node:os')
