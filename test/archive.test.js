@@ -85,10 +85,10 @@ test('duplicate times and malformed records fail closed', () => {
   assert.throws(() => file({ ...row, citation: 'javascript:void(0)' }))
 })
 test('matches are literal and count CRLF lines beyond excerpt limit', async () => {
-  const text = 'a\r\n' + 'x'.repeat(500) + '[.*]\n[.*]\n[.*]\n[.*]'
+  const text = 'a\r\n' + 'x'.repeat(500) + '[.*]' + '\n[.*]'.repeat(21)
   const [o] = (await research(file({ ...row, text }), { ...common, find: '[.*]' })).observations
-  assert.equal(o.matchingLines, 4)
-  assert.equal(o.lines.length, 3)
+  assert.equal(o.matchingLines, 22)
+  assert.equal(o.lines.length, 20)
   assert.equal(o.lines[0].number, 2)
   assert.ok(o.lines[0].clippedLeft && o.lines[0].excerpt.endsWith('[.*]'))
 })
@@ -314,6 +314,21 @@ test('a phrase is found the way readers saw it', async () => {
     assert.equal(sha256, createHash('sha256').update(pluto).digest('hex'))
   }
   assert.equal((await article(pluto, 'dwarf planets')).matchingLines, 0)
+})
+test('a phrase that only the markup contains is marked', async () => {
+  const { lines, matchingLines } = await article(
+    "Pluto orbits the Sun.<ref>{{cite web|title=Pluto is small}}</ref>\n'''Pluto''' is small.\n<!-- Pluto is small -->",
+    'Pluto is small',
+  )
+  assert.equal(matchingLines, 3)
+  assert.deepEqual(
+    lines.map((line) => [line.number, line.markup]),
+    [
+      [1, true],
+      [2, undefined],
+      [3, true],
+    ],
+  )
 })
 test('without a phrase an article begins with its prose', async () => {
   const o = await article(pluto)

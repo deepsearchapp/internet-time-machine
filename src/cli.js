@@ -67,14 +67,14 @@ function render(report) {
         out.push(
           '  L' +
             line.number +
-            '  ' +
+            (line.markup ? '  [only in the markup]  ' : '  ') +
             (line.clippedLeft ? '…' : '') +
             line.excerpt +
             (line.clippedRight ? '…' : ''),
         )
       if (!o.lines.length) out.push('  No matching lines in this text.')
       if (o.matchingLines > o.lines.length)
-        out.push('  Showing 3 of ' + o.matchingLines + ' lines.')
+        out.push('  Showing ' + o.lines.length + ' of ' + o.matchingLines + ' lines.')
     } else
       out.push(
         '  Wayback digest  ' +

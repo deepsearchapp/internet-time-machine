@@ -62,6 +62,7 @@ const plain = (text) => text.replace(/[‘’‚‛]/g, "'").replace(/[“”„
 // view of its lines, without markup. It is searched first and shows where the prose begins.
 function excerpts(text, find, view) {
   const lines = []
+  const most = find ? 20 : 3
   let count = 0,
     number = 0
   const prose = !find && view?.some((line) => line.prose)
@@ -70,6 +71,7 @@ function excerpts(text, find, view) {
     number++
     if (prose && !shown.prose) continue
     let line = shown?.text ?? raw
+    let markup = false
     let position = !find
       ? line.search(/\S/)
       : shown
@@ -77,11 +79,12 @@ function excerpts(text, find, view) {
         : line.indexOf(find)
     if (position < 0 && shown) {
       line = raw
+      markup = true
       position = find ? line.indexOf(find) : -1
     }
     if (position < 0) continue
     count++
-    if (lines.length >= 3) continue
+    if (lines.length >= most) continue
     let start = Math.max(position - 72, 0)
     if (/[\uDC00-\uDFFF]/.test(line[start])) start--
     let end = Math.min(start + 300, line.length)
@@ -91,6 +94,8 @@ function excerpts(text, find, view) {
       excerpt: line.slice(start, end),
       clippedLeft: start > 0,
       clippedRight: end < line.length,
+      // Readers of the article did not see the phrase here. It can be part of a footnote.
+      ...(markup && { markup }),
     })
   }
   return { matchingLines: count, lines }

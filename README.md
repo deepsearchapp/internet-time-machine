@@ -17,6 +17,8 @@ node src/cli.js demo
 node src/cli.js demo --json
 ```
 
+To give it to your agent as a skill, run `npx skills add deepsearchapp/internet-time-machine` in your project.
+
 The fictional museum example runs twice, for June 1 and June 4. Line 2 shows $8, then $12. You can cite the May 20 listing in a June 1 report. The actual June 1 price remains unknown.
 
 **Prefer a package?** Download the [release tarball](https://github.com/deepsearchapp/internet-time-machine/releases/download/v1.1.3/deepsearchapp-internet-time-machine-1.1.3.tgz) and SHA256SUMS from the [release](https://github.com/deepsearchapp/internet-time-machine/releases/tag/v1.1.3). Check the digest, then run these commands in an empty directory.
@@ -34,7 +36,7 @@ node src/cli.js wiki Pluto --as-of 2006-08-20 --compare 2006-09-01 --find "Pluto
 
 In our run, the opening sentence in [revision 70842234](https://en.wikipedia.org/w/index.php?oldid=70842234) described a traditional planet and mentioned the dispute. [Revision 73311303](https://en.wikipedia.org/w/index.php?oldid=73311303) called Pluto a dwarf planet. The CLI gives the revision time, raw line number and a permanent revision link for each.
 
-Name an English Wikipedia article by its title or its address. `--find` searches the text about as readers saw it, so links, footnotes and bold type don't break up a phrase. Templates that need Wikipedia to work out their result, such as unit conversions, stay in the text as wikitext. If a phrase occurs only in the markup, as `'''Pluto''' is` does, the raw line is shown. Line numbers and the SHA-256 always refer to the full **wikitext**. Without `--find` you get the first lines of prose.
+Name an English Wikipedia article by its title or its address. `--find` searches the text about as readers saw it, so links, footnotes and bold type don't break up a phrase. Templates that need Wikipedia to work out their result, such as unit conversions, stay in the text as wikitext. If a phrase occurs only in the markup of a line, as `'''Pluto''' is` does or the title of a source in a footnote, the raw line is shown and marked. Line numbers and the SHA-256 always refer to the full **wikitext**. Without `--find` you get the first lines of prose.
 
 The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. The CLI does not follow redirects or reconstruct historical templates. If a title leads only to a redirect, as after a rename, a `note` names the article to look up. A revision documents what an editor wrote. Check primary sources for the event itself.
 
@@ -80,7 +82,7 @@ See [SKILL.md](SKILL.md) for agent instructions. Run `node src/cli.js --help` fo
 - `--compare` adds a strictly later cutoff. Each lookup runs independently. There is no fallback to the current page.
 - `--max-age` accepts whole days of 86,400 seconds. Zero requires an exact timestamp. Omit for no age limit.
 - `--find` searches a case-sensitive literal on one line in wiki or file mode. Up to 200 UTF-16 units. In wiki mode, straight and curly quotation marks count as equal. Without it you get the first lines of prose in wiki mode and the first nonblank lines in file mode.
-- `--json` writes a schema 1 report with mode, source, options, complete and observations in deadline order. Text results include a SHA-256 of the full UTF-8 text, matchingLines and the first three matching lines with one-based numbers. Excerpts are at most 300 UTF-16 units. Check clippedLeft and clippedRight. An optional `note` explains a gap or a redirect and names the address or title to try. Terminal output replaces control characters.
+- `--json` writes a schema 1 report with mode, source, options, complete and observations in deadline order. Text results include a SHA-256 of the full UTF-8 text, matchingLines and the first 20 matching lines with one-based numbers, or three without `--find`. Excerpts are at most 300 UTF-16 units. Check clippedLeft and clippedRight. `markup` marks a line where only the wikitext contains the phrase, such as in a footnote, and not the text that readers saw. An optional `note` explains a gap or a redirect and names the address or title to try. Terminal output replaces control characters.
 - With two dates, comparison.outcome is `same-capture`, `same` (distinct captures with equal digests), `different` or `unknown` (missing evidence or digest). Digests cover the whole record, even when the matching lines agree. Two observations cannot establish the moment of change or exclude intervening edits.
 
 | Exit | Meaning |
