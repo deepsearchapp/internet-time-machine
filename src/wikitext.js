@@ -19,6 +19,30 @@ const entities = {
   amp: '&',
 }
 
+// {{As of|2014|12|lc=y}} reads "as of December 2014".
+const months =
+  'January February March April May June July August September October November December'.split(' ')
+function asOf(parts) {
+  const named = {}
+  const values = []
+  for (const part of parts) {
+    const [, key, value] = /^\s*([\w-]+)\s*=([^]*)$/.exec(part) ?? []
+    if (key) named[key.toLowerCase()] = value.trim()
+    else values.push(part.trim())
+  }
+  if (named.alt) return named.alt
+  const yes = (name) => named[name] && !/^(?:no?|false|0)$/i.test(named[name])
+  const [year, number, day] = values
+  const month = months[number - 1] ?? number
+  const date =
+    day && /^(?:us|mdy)$/i.test(named.df)
+      ? month + ' ' + Number(day) + ', ' + year
+      : [day && Number(day), month, year].filter(Boolean).join(' ')
+  const words = yes('since') ? 'Since' : 'As of'
+  const first = named.bare ? '' : yes('lc') ? words.toLowerCase() : words
+  return [first, named.pre, date + (named.post ?? '')].filter(Boolean).join(' ')
+}
+
 // Every replacement keeps the line breaks of the original, so that line numbers stay the same.
 const count = (text) => text.split('\n').length - 1
 const keep = (inner, shown) => '\n'.repeat(count(inner) - count(shown)) + shown
@@ -29,6 +53,7 @@ function template(inner) {
   const name = head.trim().toLowerCase().replaceAll('_', ' ')
   if (footnotes.test(name)) return keep(inner, '')
   if (Object.hasOwn(signs, name)) return keep(inner, signs[name])
+  if (/^as ?of$/.test(name) && rest.length) return keep(inner, asOf(rest))
   const values = rest.filter((part) => !/^\s*[\w-]+\s*=/.test(part))
   if (wrappers.test(name) && values.length) return keep(inner, values.at(name === 'abbr' ? 0 : -1))
   return '\uE000' + inner.replaceAll('|', '\uE004') + '\uE001'
