@@ -384,6 +384,15 @@ test('dates in "As of" read as they did in the article', async () => {
     assert.equal(lines[0].excerpt, 'Two. ' + text + ', it has one.')
   }
 })
+test('an apostrophe beside italics stays', async () => {
+  for (const [line, text] of [
+    ["It was in ''Time'''s list.", "It was in Time's list."],
+    ["''Forbes''{{'s}} list and ''[[Time (magazine)|Time]]''{{'s}}", "Forbes's list and Time's"],
+    ["The ''word'' of l'''amour''.", "The word of l'amour."],
+    ["'''Pluto''', ''the'' '''''ninth''''', ''''so''''.", "Pluto, the ninth, 'so'."],
+  ])
+    assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
+})
 test('the address of an article names it', async () => {
   for (const address of [
     'https://en.wikipedia.org/wiki/New_York_City',

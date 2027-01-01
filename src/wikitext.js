@@ -3,7 +3,16 @@
 const footnotes =
   /^(?:sfn|sfnp|sfnm|sfnmp|efn|efn-..|refn|r|rp|cn|fact|when|who|where|which|why|vague|or|by whom|according to whom|specify|quantify|clarify|dubious|citation needed.*|better source needed|full citation needed|page needed|failed verification|verify source|disputed inline|pov statement|update inline|update after|dead link|anchor|clear|short description|toc.*|pp|pp-.*|use .* dates|use .* english)$/
 const wrappers = /^(?:nowrap|nobr|lang|transl|transliteration|linktext|small|smaller|big|abbr)$/
-const signs = { nbsp: ' ', snd: ' – ', spnd: ' – ', ndash: '–', mdash: '—', "'": "'", "'s": "'s" }
+// U+E005 is an apostrophe that is no mark for italics, as in ''Time''{{'s}}.
+const signs = {
+  nbsp: ' ',
+  snd: ' – ',
+  spnd: ' – ',
+  ndash: '–',
+  mdash: '—',
+  "'": '\uE005',
+  "'s": '\uE005s',
+}
 const entities = {
   nbsp: ' ',
   thinsp: ' ',
@@ -81,6 +90,29 @@ function link(inner) {
   return keep(inner, rest.length ? rest.join('|') : target.replace(/^\s*:/, ''))
 }
 
+// Two apostrophes begin or end italics, three bold type and five both. In ''Time'''s the third one is
+// an apostrophe. This finds it by the rules of Wikipedia, which look at each line on its own.
+function unquote(line) {
+  const parts = line.split(/(''+)/)
+  const marks = []
+  for (let i = 1; i < parts.length; i += 2) {
+    const more = parts[i].length === 4 ? 1 : Math.max(parts[i].length - 5, 0)
+    parts[i - 1] += "'".repeat(more)
+    marks.push({ i, size: parts[i].length - more })
+  }
+  const odd = (size) => marks.filter((mark) => mark.size === size || mark.size === 5).length % 2
+  if (odd(2) && odd(3)) {
+    // It stands after a word of one letter, as in l'''amour'', or else after the first word.
+    const before = marks.filter(({ size }) => size === 3).map(({ i }) => i - 1)
+    const word =
+      before.find((i) => / [^ ]$/.test(parts[i])) ??
+      before.find((i) => !parts[i].endsWith(' ')) ??
+      before[0]
+    if (word !== undefined) parts[word] += "'"
+  }
+  return parts.filter((_, i) => i % 2 === 0).join('')
+}
+
 // Replace the innermost pairs first, until nothing changes.
 function resolve(text, pair, replace) {
   for (let depth = 0; depth < 40; depth++) {
@@ -94,14 +126,17 @@ function resolve(text, pair, replace) {
 export function readable(wikitext) {
   let text = wikitext
     .replace(/\r\n?/g, '\n')
-    .replace(/[\uE000-\uE004]/g, '')
+    .replace(/[\uE000-\uE005]/g, '')
     .replace(/<!--[\s\S]*?(?:-->|$)/g, (all) => keep(all, ''))
     .replace(/<ref(?:\s[^<>]*)?\/>/gi, (all) => keep(all, ''))
     .replace(/<ref(?:\s[^<>]*)?>(?:(?!<\/?ref\b)[\s\S])*<\/ref\s*>/gi, (all) => keep(all, ''))
   text = resolve(text, /\[\[([^[\]]*)\]\]/g, link)
   text = resolve(text, /\{\{([^{}]*)\}\}/g, template)
     .replace(/\[(?:https?:)?\/\/[^\s[\]]+(?:[^\S\n]([^[\]\n]*))?\]/gi, '$1')
-    .replace(/'{2,5}/g, '')
+    .split('\n')
+    .map(unquote)
+    .join('\n')
+    .replaceAll('\uE005', "'")
     .replace(/<br[^<>\n]*>/gi, ' ')
     .replace(/<\/?[a-z][^<>\n]*>/gi, '')
     .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (all, decimal, hex, name) => {
