@@ -55,14 +55,30 @@ export function localArchive(data) {
   return { source, lookup: async (cutoff) => records.find((row) => row.at <= cutoff) }
 }
 
-// Return exact, bounded excerpts, including the match even deep in a long line.
-function excerpts(text, find) {
+// Quotation marks and apostrophes that look alike count as equal.
+const plain = (text) => text.replace(/[‘’‚‛]/g, "'").replace(/[“”„‟]/g, '"')
+
+// Return bounded excerpts, including the match even deep in a long line. An article has a second
+// view of its lines, without markup. It is searched first and shows where the prose begins.
+function excerpts(text, find, view) {
   const lines = []
   let count = 0,
     number = 0
-  for (const line of text.split(/\r\n?|\n/)) {
+  const prose = !find && view?.some((line) => line.prose)
+  for (const raw of text.split(/\r\n?|\n/)) {
+    const shown = view?.[number]
     number++
-    const position = find ? line.indexOf(find) : line.search(/\S/)
+    if (prose && !shown.prose) continue
+    let line = shown?.text ?? raw
+    let position = !find
+      ? line.search(/\S/)
+      : shown
+        ? plain(line).indexOf(plain(find.replace(/\s+/g, ' ')))
+        : line.indexOf(find)
+    if (position < 0 && shown) {
+      line = raw
+      position = find ? line.indexOf(find) : -1
+    }
     if (position < 0) continue
     count++
     if (lines.length >= 3) continue
@@ -94,11 +110,11 @@ export async function research(archive, { mode, cutoffs, maxAgeDays, find }) {
       observations.push({ cutoff, status: 'stale', at: row.at, ageSeconds })
       continue
     }
-    const { text, ...metadata } = row
+    const { text, view, ...metadata } = row
     const result = { cutoff, status: 'found', ageSeconds, ...metadata }
     if (text !== undefined) {
       result.sha256 = createHash('sha256').update(text).digest('hex')
-      Object.assign(result, excerpts(text, find))
+      Object.assign(result, excerpts(text, find, view))
     }
     observations.push(result)
   }

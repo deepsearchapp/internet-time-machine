@@ -15,6 +15,14 @@ console.log(
   pluto.observations.map((o) => o.citation),
 )
 
+const found = await research(wiki('https://en.wikipedia.org/wiki/Pluto'), {
+  mode: 'wiki',
+  find: 'Pluto is a dwarf planet',
+  cutoffs: ['2006-09-01T23:59:59Z'],
+})
+assert.equal(found.observations[0].lines[0].number, 6)
+console.log('As read', found.observations[0].lines[0].excerpt.slice(0, 80))
+
 const index = await research(web('https://example.org/'), {
   mode: 'web',
   cutoffs: ['2020-01-01T23:59:59Z'],
@@ -29,6 +37,14 @@ const early = await research(web('http://www.nytimes.com/'), {
 })
 assert.ok(early.complete)
 console.log('Early Wayback', early.observations[0].citation)
+
+const unchanged = await research(web('https://www.w3.org/TR/png/'), {
+  mode: 'web',
+  cutoffs: ['2023-06-13T23:59:59Z'],
+  maxAgeDays: 7,
+})
+assert.ok(unchanged.observations[0].revisit)
+console.log('Unchanged visit', unchanged.observations[0].citation)
 
 const renamed = await research(wiki('Swaziland'), { mode: 'wiki', cutoffs: ['2015-01-01T23:59:59Z'] })
 assert.match(renamed.observations[0].note, /Eswatini/)

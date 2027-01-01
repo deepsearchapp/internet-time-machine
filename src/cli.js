@@ -18,7 +18,7 @@ const help = `Internet Time Machine 1.0.0
   --version         Print the version
 
 Dates end at 23:59:59 UTC. For an exact second use YYYY-MM-DDTHH:mm:ssZ.
-web queries the Wayback index. wiki reads English Wikipedia wikitext.
+web queries the Wayback index. wiki reads English Wikipedia and takes a title or an address.
 demo and file run offline. Exit 0 complete, 2 gap or stale, 1 error.`
 
 async function readArchive(path) {
@@ -72,7 +72,12 @@ function render(report) {
       if (!o.lines.length) out.push('  No matching lines in this text.')
       if (o.matchingLines > o.lines.length)
         out.push('  Showing 3 of ' + o.matchingLines + ' lines.')
-    } else out.push('  Wayback digest  ' + (o.archiveDigest ?? 'unavailable'))
+    } else
+      out.push(
+        '  Wayback digest  ' +
+          (o.archiveDigest ?? 'unavailable') +
+          (o.revisit ? '  (unchanged since an earlier capture)' : ''),
+      )
     if (o.note) out.push('  ' + o.note)
     out.push('  ' + o.citation)
   }

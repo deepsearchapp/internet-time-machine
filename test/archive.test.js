@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -188,6 +189,72 @@ test('older captures that conflict do not hide a newer one', async () => {
   ])
   assert.equal((await a.lookup(cutoff)).at, '2024-05-30T11:00:00Z')
 })
+test('a visit that found the same page counts as a capture', async () => {
+  const a = web(source, async (url) => {
+    assert.deepEqual(url.searchParams.getAll('filter'), ['statuscode:200|-'])
+    return [header, cdx('20240101000000'), cdx('20240530110000', source, 'A'.repeat(32), '-')]
+  })
+  const r = await research(a, { mode: 'web', cutoffs: [cutoff], maxAgeDays: 7 })
+  assert.equal(r.observations[0].at, '2024-05-30T11:00:00Z')
+  assert.equal(r.observations[0].revisit, true)
+  assert.ok(r.observations[0].citation.includes('/web/20240530110000/'))
+})
+test('an unchanged visit needs a page with the same digest', async () => {
+  for (const [known, at, revisit] of [
+    [[], '2024-05-01T00:00:00Z', undefined],
+    [[cdx('20200101000000', source, 'B'.repeat(32))], '2024-05-30T11:00:00Z', true],
+  ]) {
+    const filters = []
+    const a = web(source, async (url) => {
+      filters.push(url.searchParams.getAll('filter'))
+      if (filters.length > 1) return known.length ? [header, ...known] : []
+      return [
+        header,
+        cdx('20240501000000'),
+        cdx('20240530110000', source, 'B'.repeat(32), '-'),
+        cdx('20240530120000', source, null, '-'),
+      ]
+    })
+    const r = await a.lookup(cutoff)
+    assert.deepEqual([r.at, r.revisit], [at, revisit])
+    assert.deepEqual(filters[1], ['statuscode:200', 'digest:' + 'B'.repeat(32)])
+  }
+})
+test('other forms of the address cannot hide a capture', async () => {
+  const page = 'https://example.org/a.b(c)'
+  const a = web(page, async (url) => {
+    const [, original] = url.searchParams.getAll('filter')
+    if (!original) return [header, ...Array(25).fill(cdx('20240530110000', 'http://example.org/a.b(c)'))]
+    const exact = new RegExp('^' + original.replace('original:(?i)', '') + '$')
+    assert.ok(exact.test(page) && exact.test('https://example.org:443/a.b(c)'))
+    assert.ok(!exact.test('http://example.org/a.b(c)') && !exact.test('https://example.org/axb(c)'))
+    return [header, cdx('20230101000000', page)]
+  })
+  assert.equal((await a.lookup(cutoff)).at, '2023-01-01T00:00:00Z')
+  // Neither can 25 visits that found the same redirect.
+  const moved = web(source, async (url) => {
+    const filters = url.searchParams.getAll('filter')
+    if (filters.length === 1)
+      return [header, ...Array(25).fill(cdx('20240530110000', source, 'B'.repeat(32), '-'))]
+    return filters[1].startsWith('digest:') ? [] : [header, cdx('20230101000000')]
+  })
+  assert.equal((await moved.lookup(cutoff)).at, '2023-01-01T00:00:00Z')
+})
+test('a gap says when the index has only redirects', async () => {
+  const a = web(source, async (url) =>
+    url.searchParams.has('filter')
+      ? []
+      : [
+          header,
+          cdx('20240501000000', source, 'B'.repeat(32), '301'),
+          cdx('20240502000000', source, 'B'.repeat(32), '-'),
+          cdx('20240602000000', source, 'B'.repeat(32), '404'),
+        ],
+  )
+  const { note, at } = await a.lookup(cutoff)
+  assert.equal(at, undefined)
+  assert.match(note, /only redirects and errors.* 301 from 2024-05-01T00:00:00Z.*\/web\/20240501000000\/https:\/\/example.org\/$/)
+})
 const pages = (page) => ({ query: { pages: [{ ns: 0, pageid: 12, ...page }] } })
 const rev = {
   revid: 11,
@@ -204,6 +271,67 @@ test('Wikipedia pins the revision and keeps search terms local', async () => {
   const [o] = (await research(a, { mode: 'wiki', cutoffs: [cutoff], find: 'sample' })).observations
   assert.equal(o.citation, 'https://en.wikipedia.org/w/index.php?oldid=11')
   assert.equal(o.lines[0].excerpt, 'sample')
+})
+const article = async (content, find) => {
+  const old = { ...rev, slots: { main: { content, contentmodel: 'wikitext' } } }
+  const a = wiki('A', async () => pages({ revisions: [old] }))
+  return (await research(a, { mode: 'wiki', cutoffs: [cutoff], find })).observations[0]
+}
+const pluto = [
+  '{{short description|Dwarf planet}}',
+  '{{Infobox planet',
+  "| name = '''Pluto''' <!-- not [[Disney]] -->",
+  '}}',
+  '[[File:Pluto.jpg|thumb|Pluto seen by',
+  '[[New Horizons]] from {{convert|768,000|km}} in 2015]]',
+  '{| class="wikitable"',
+  'Pluto in a table',
+  '|}',
+  "'''Pluto''' is a [[dwarf planet]]&nbsp;in the<ref name=a>A {{cite web|url=x}}",
+  "second line</ref> [[Kuiper belt|belt]]{{citation needed|date=May 2024}}, {{convert|39|AU}} out.",
+  '',
+  "It was found by [[Clyde Tombaugh|Tombaugh]].<ref name=a /> It's ''small''.",
+  '[[Category:Dwarf planets]]',
+  '[[de:Pluto]]',
+].join('\r\n')
+test('a phrase is found the way readers saw it', async () => {
+  for (const [find, number, excerpt] of [
+    ['Pluto is a dwarf planet in the', 10, 'Pluto is a dwarf planet in the'],
+    ['dwarf planet  in the', 10, 'Pluto is a dwarf planet in the'],
+    ['belt, {{convert|39|AU}} out', 11, 'belt, {{convert|39|AU}} out.'],
+    ["by Tombaugh. It's small.", 13, "It was found by Tombaugh. It's small."],
+    ['It’s small', 13, "It was found by Tombaugh. It's small."],
+    ['Pluto seen by', 5, 'Pluto seen by'],
+    ['from {{convert|768,000|km}} in', 6, 'New Horizons from {{convert|768,000|km}} in 2015'],
+    ["'''Pluto''' is", 10, "'''Pluto''' is a [[dwarf planet]]&nbsp;in the<ref name=a>A {{cite web|url=x}}"],
+    ['[[Disney]]', 3, "| name = '''Pluto''' <!-- not [[Disney]] -->"],
+  ]) {
+    const { lines, sha256 } = await article(pluto, find)
+    assert.deepEqual([lines[0]?.number, lines[0]?.excerpt], [number, excerpt], find)
+    assert.equal(sha256, createHash('sha256').update(pluto).digest('hex'))
+  }
+  assert.equal((await article(pluto, 'dwarf planets')).matchingLines, 0)
+})
+test('without a phrase an article begins with its prose', async () => {
+  const o = await article(pluto)
+  assert.deepEqual(
+    o.lines.map((line) => line.number),
+    [10, 11, 13],
+  )
+  assert.equal(o.matchingLines, 3)
+  // A page without prose still shows something.
+  assert.equal((await article('\n#REDIRECT [[Pluto]]')).lines[0].excerpt, '#REDIRECT Pluto')
+})
+test('the address of an article names it', async () => {
+  for (const address of [
+    'https://en.wikipedia.org/wiki/New_York_City',
+    'http://en.m.wikipedia.org/wiki/New%20York_City?x=1#History',
+    'en.wikipedia.org/wiki/New_York_City',
+  ])
+    assert.equal(wiki(address).source, 'New York City')
+  assert.equal(wiki('AC/DC').source, 'AC/DC')
+  for (const other of ['https://de.wikipedia.org/wiki/Pluto', 'https://en.wikipedia.org/wiki/%FF'])
+    assert.throws(() => wiki(other), /English Wikipedia article title or link/)
 })
 test('no revisions yet', async () => {
   assert.equal(await wiki('A', async () => pages({})).lookup(cutoff), undefined)
