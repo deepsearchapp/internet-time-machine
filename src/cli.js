@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './proxy.js'
 import { readFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { instant, localArchive, requireThat, research } from './archive.js'

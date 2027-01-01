@@ -12,6 +12,11 @@ export async function getJson(url, request = fetch) {
         'InternetTimeMachine/1.1 (https://github.com/deepsearchapp/internet-time-machine)',
       Accept: 'application/json',
     },
+  }).catch((error) => {
+    if (error.name === 'TimeoutError') throw error
+    // Node.js only says "fetch failed". The reason is behind it, such as a proxy that blocks the site.
+    while (error.cause) error = error.cause
+    throw Error('Could not reach ' + new URL(url).host + ': ' + (error.message || error.code))
   })
   requireThat(
     response.ok,
