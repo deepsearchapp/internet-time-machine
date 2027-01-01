@@ -9,7 +9,7 @@ export async function getJson(url, request = fetch) {
     signal,
     headers: {
       'User-Agent':
-        'InternetTimeMachine/1.0 (https://github.com/deepsearchapp/internet-time-machine)',
+        'InternetTimeMachine/1.1 (https://github.com/deepsearchapp/internet-time-machine)',
       Accept: 'application/json',
     },
   })

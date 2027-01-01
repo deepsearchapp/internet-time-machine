@@ -4,7 +4,7 @@ import { open } from 'node:fs/promises'
 import { instant, localArchive, requireThat, research } from './archive.js'
 import { limit, web, wiki } from './providers.js'
 
-const help = `Internet Time Machine 1.0.0
+const help = `Internet Time Machine 1.1.0
 
   internet-time-machine demo [--json]
   internet-time-machine web URL --as-of DATE [options]
