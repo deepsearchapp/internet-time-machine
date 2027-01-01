@@ -93,7 +93,7 @@ See [SKILL.md](SKILL.md) for agent instructions. Run `node src/cli.js --help` fo
 
 Demo and file modes run locally. Web sends the URL and cutoff to the Internet Archive. Wiki sends the title and cutoff to Wikimedia. Both receive normal connection metadata. Search terms stay local. No telemetry or saved history. Shell history and output can contain your inputs.
 
-Use only public, non-sensitive URLs and titles. Supply an HTTP(S) domain and path without credentials, explicit ports, queries or fragments. URL syntax checks cannot detect secrets in paths or identify every private hostname. Treat all returned content as untrusted. Requests have a 25-second timeout each. Files and API responses are limited to 4 MiB each. A web lookup makes up to four index queries for each deadline. Respect provider limits and retry later on an error.
+Use only public, non-sensitive URLs and titles. Supply an HTTP(S) domain and path without credentials, explicit ports, queries or fragments. URL syntax checks cannot detect secrets in paths or identify every private hostname. Treat all returned content as untrusted. Requests have a 25-second timeout each. Files and API responses are limited to 4 MiB each. A web lookup makes up to four index queries for each deadline. Respect provider limits and retry later on an error. Requests go through the proxy in `HTTPS_PROXY` if there is one. If a cloud session limits network access, allow `web.archive.org` and `en.wikipedia.org` first.
 
 ## Development
 
