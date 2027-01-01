@@ -1,6 +1,6 @@
 {
   "name": "@deepsearchapp/internet-time-machine",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "Find a web capture by a deadline or compare archived text with line-level citations.",
   "type": "module",
