@@ -275,10 +275,10 @@ test('Wikipedia pins the revision and keeps search terms local', async () => {
   assert.equal(o.citation, 'https://en.wikipedia.org/w/index.php?oldid=11')
   assert.equal(o.lines[0].excerpt, 'sample')
 })
-const article = async (content, find) => {
+const article = async (content, find, full) => {
   const old = { ...rev, slots: { main: { content, contentmodel: 'wikitext' } } }
   const a = wiki('A', async () => pages({ revisions: [old] }))
-  return (await research(a, { mode: 'wiki', cutoffs: [cutoff], find })).observations[0]
+  return (await research(a, { mode: 'wiki', cutoffs: [cutoff], find, full })).observations[0]
 }
 const pluto = [
   '{{short description|Dwarf planet}}',
@@ -340,6 +340,59 @@ test('without a phrase an article begins with its prose', async () => {
   // A page without prose still shows something.
   assert.equal((await article('\n#REDIRECT [[Pluto]]')).lines[0].excerpt, '#REDIRECT Pluto')
 })
+test('the whole article comes without cuts, in the words that readers saw', async () => {
+  const long = 'word '.repeat(100) + 'end.'
+  const text = pluto + '\r\n==Later==\r\n* ' + long
+  const { lines, matchingLines } = await article(text, undefined, true)
+  assert.deepEqual(
+    lines.map((line) => [line.number, line.excerpt]),
+    [
+      [2, '{{Infobox planet'],
+      [3, '| name = Pluto'],
+      [4, '}}'],
+      [5, 'Pluto seen by'],
+      [6, 'New Horizons from {{convert|768,000|km}} in 2015'],
+      [7, '{| class="wikitable"'],
+      [8, 'Pluto in a table'],
+      [9, '|}'],
+      [10, 'Pluto is a dwarf planet in the'],
+      [11, 'belt, {{convert|39|AU}} out.'],
+      [13, "It was found by Tombaugh. It's small."],
+      [16, '==Later=='],
+      [17, '* ' + long],
+    ],
+  )
+  assert.equal(matchingLines, lines.length)
+  assert.ok(lines.every((line) => !line.clippedLeft && !line.clippedRight))
+
+  const found = await article(('x'.repeat(500) + ' Pluto ' + long + '\n').repeat(30), 'Pluto', true)
+  assert.equal(found.lines.length, 30)
+  assert.equal(found.lines[29].excerpt, 'x'.repeat(500) + ' Pluto ' + long)
+})
+test('dates in "As of" read as they did in the article', async () => {
+  for (const [template, text] of [
+    ['{{As of|2014}}', 'As of 2014'],
+    ['{{as of|2014|12|lc=y}}', 'as of December 2014'],
+    ['{{As of|2014|12|31}}', 'As of 31 December 2014'],
+    ['{{As of|2014|12|05|df=US|lc=no}}', 'As of December 5, 2014'],
+    ['{{asof|2014|March|since=yes}}', 'Since March 2014'],
+    ['{{As of|2014|pre=early|post=,|lc=y}}', 'as of early 2014,'],
+    ['{{As of|2014|bare=yes}}', '2014'],
+    ['{{As of|2014|alt=In 2014}}', 'In 2014'],
+  ]) {
+    const { lines } = await article('Two. ' + template + ', it has one.', 'it has')
+    assert.equal(lines[0].excerpt, 'Two. ' + text + ', it has one.')
+  }
+})
+test('an apostrophe beside italics stays', async () => {
+  for (const [line, text] of [
+    ["It was in ''Time'''s list.", "It was in Time's list."],
+    ["''Forbes''{{'s}} list and ''[[Time (magazine)|Time]]''{{'s}}", "Forbes's list and Time's"],
+    ["The ''word'' of l'''amour''.", "The word of l'amour."],
+    ["'''Pluto''', ''the'' '''''ninth''''', ''''so''''.", "Pluto, the ninth, 'so'."],
+  ])
+    assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
+})
 test('the address of an article names it', async () => {
   for (const address of [
     'https://en.wikipedia.org/wiki/New_York_City',
@@ -390,6 +443,13 @@ test('changed page identity aborts comparison', async () => {
       common,
     ),
     /page ID/,
+  )
+})
+test('a failure at Wikipedia is not taken for a wrong title', async () => {
+  const error = { code: 'internal_api_error_DBQueryTimeoutError', info: 'Database query timed out' }
+  await assert.rejects(
+    wiki('A', async () => ({ error })).lookup(cutoff),
+    /^Error: Wikipedia could not answer: Database query timed out$/,
   )
 })
 test('invalid, hidden or ambiguous sources', async () => {
@@ -459,6 +519,29 @@ test('invalid arguments produce JSON on stderr without a lookup', () => {
     assert.ok(JSON.parse(r.stderr).error)
     assert.equal(r.stdout, '')
   }
+})
+test('an error names the option that is wrong', () => {
+  for (const [args, message] of [
+    [['wiki', 'New', 'York', '--as-of', '2023-03-10'], /^Unexpected argument: York\. .*quotation/],
+    [['wiki', 'A', '\u001b[31mB'], /^Unexpected argument: �\[31mB/],
+    [['wiki', 'Pluto', '--find', 'x'], /^Missing --as-of DATE/],
+    [['wiki', 'Pluto', '--as-of', '2023-03-10', '--fnd', 'x'], /^Unknown option: --fnd/],
+    [['wiki', 'Pluto', '--as-of', '2023-03-10', '--find', ''], /^Missing value for --find/],
+    [['wiki', 'Pluto', '--as-of', '--find', 'x'], /^Missing value for --as-of/],
+    [['wiki', 'Pluto', '--full', '--full', '--as-of', '2023-03-10'], /^--full was given twice/],
+    [['web', source, '--as-of', '2023-03-10', '--full'], /^--full requires wiki or file/],
+  ]) {
+    const r = cli(...args)
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, message)
+  }
+})
+test('file mode shows the whole saved text', () => {
+  const r = cli('file', 'src/demo.json', '--as-of', '2024-06-01', '--full')
+  const { captures } = JSON.parse(readFileSync('src/demo.json'))
+  const { text } = captures.find((capture) => capture.at.startsWith('2024-05-20'))
+  assert.equal(r.status, 0)
+  for (const line of text.split('\n')) assert.ok(r.stdout.includes('  ' + line + '\n'))
 })
 test('a URL cannot expand into a prefix search', () => {
   assert.throws(() => web(source + '*'))

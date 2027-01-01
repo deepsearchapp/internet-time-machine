@@ -184,6 +184,9 @@ export function wiki(input, get = getJson) {
         format: 'json',
       })
       const data = await get(url)
+      // Wikipedia reports a failure, such as a database that is busy, with HTTP 200.
+      const { code, info } = data?.error ?? {}
+      requireThat(!code, `Wikipedia could not answer: ${String(info ?? code).slice(0, 200)}`)
       const pages = data?.query?.pages
       requireThat(
         !data?.error && !data?.warnings && Array.isArray(pages) && pages.length === 1,

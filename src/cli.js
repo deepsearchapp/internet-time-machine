@@ -15,6 +15,7 @@ const help = `Internet Time Machine 1.2.0
   --compare DATE    Add a later cutoff
   --max-age DAYS    Reject older captures (whole days)
   --find TEXT       Show lines containing this literal text (wiki and file only)
+  --full            Show the whole text, or all lines that --find finds, without cuts
   --json            Emit a single JSON object
   --version         Print the version
 
@@ -90,7 +91,11 @@ function render(report) {
       ? 'Index only. Check the replay and its date before quoting.'
       : 'Capture dates alone cannot establish when a fact changed.',
   )
-  return out.join('\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\p{Cf}]/gu, '�')
+  return printable(out.join('\n'))
+}
+
+function printable(text) {
+  return text.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\p{Cf}]/gu, '�')
 }
 
 const args = process.argv.slice(2)
@@ -123,17 +128,19 @@ async function run() {
     )
     const flags = new Map()
     while (rest.length) {
-      const key = rest.shift(),
-        value = rest.shift()
+      const key = rest.shift()
       requireThat(
-        ['--as-of', '--compare', '--max-age', '--find'].includes(key) &&
-          !flags.has(key) &&
-          value?.trim() &&
-          !value.startsWith('--'),
-        'Unknown, duplicate or incomplete option. Try --help',
+        ['--as-of', '--compare', '--max-age', '--find', '--full'].includes(key),
+        key.startsWith('-')
+          ? `Unknown option: ${key}. Try --help`
+          : `Unexpected argument: ${key}. Put a title of several words in quotation marks`,
       )
+      requireThat(!flags.has(key), `${key} was given twice`)
+      const value = key === '--full' ? 'yes' : rest.shift()
+      requireThat(value?.trim() && !value.startsWith('--'), `Missing value for ${key}`)
       flags.set(key, value)
     }
+    requireThat(flags.has('--as-of'), 'Missing --as-of DATE')
     const cutoffs = [instant(flags.get('--as-of'), true)]
     if (flags.has('--compare')) {
       cutoffs.push(instant(flags.get('--compare'), true))
@@ -144,9 +151,11 @@ async function run() {
       !find || (mode !== 'web' && find.length <= 200 && !/[\p{C}]/u.test(find)),
       '--find requires wiki or file and up to 200 printable characters',
     )
+    const full = flags.has('--full') || undefined
+    requireThat(!full || mode !== 'web', '--full requires wiki or file')
     const days = flags.get('--max-age')
     requireThat(!days || /^\d{1,7}$/.test(days), 'Expected whole days for --max-age')
-    options = { mode, cutoffs, find, maxAgeDays: days ? Number(days) : undefined }
+    options = { mode, cutoffs, find, full, maxAgeDays: days ? Number(days) : undefined }
     archive =
       mode === 'wiki' ? wiki(target) : mode === 'web' ? web(target) : await readArchive(target)
   }
@@ -162,7 +171,7 @@ await run().catch((error) => {
       : error.syscall
         ? 'Cannot open archive file'
         : error.message
-  console.error(json ? JSON.stringify({ error: message }) : message)
+  console.error(json ? JSON.stringify({ error: message }) : printable(message))
   process.exitCode = 1
 })
 // A proxy can keep the connection of a request that timed out for minutes, and Node.js would wait for that.

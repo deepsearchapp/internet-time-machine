@@ -38,6 +38,12 @@ In our run, the opening sentence in [revision 70842234](https://en.wikipedia.org
 
 Name an English Wikipedia article by its title or its address. `--find` searches the text about as readers saw it, so links, footnotes and bold type don't break up a phrase. Templates that need Wikipedia to work out their result, such as unit conversions, stay in the text as wikitext. If a phrase occurs only in the markup of a line, as `'''Pluto''' is` does or the title of a source in a footnote, the raw line is shown and marked. Line numbers and the SHA-256 always refer to the full **wikitext**. Without `--find` you get the first lines of prose.
 
+Add `--full` to read the whole article as it was at the deadline. This is what Wikipedia said at 9:30 in New York on the day Silicon Valley Bank failed.
+
+```sh
+node src/cli.js wiki "Silicon Valley Bank" --as-of 2023-03-10T14:30:00Z --full > bank.txt
+```
+
 The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. The CLI does not follow redirects or reconstruct historical templates. If a title leads only to a redirect, as after a rename, a `note` names the article to look up. A revision documents what an editor wrote. Check primary sources for the event itself.
 
 ## Locate a web capture
@@ -82,7 +88,8 @@ See [SKILL.md](SKILL.md) for agent instructions. Run `node src/cli.js --help` fo
 - `--compare` adds a strictly later cutoff. Each lookup runs independently. There is no fallback to the current page.
 - `--max-age` accepts whole days of 86,400 seconds. Zero requires an exact timestamp. Omit for no age limit.
 - `--find` searches a case-sensitive literal on one line in wiki or file mode. Up to 200 UTF-16 units. In wiki mode, straight and curly quotation marks count as equal. Without it you get the first lines of prose in wiki mode and the first nonblank lines in file mode.
-- `--json` writes a schema 1 report with mode, source, options, complete and observations in deadline order. Text results include a SHA-256 of the full UTF-8 text, matchingLines and the first 20 matching lines with one-based numbers, or three without `--find`. Excerpts are at most 300 UTF-16 units. Check clippedLeft and clippedRight. `markup` marks a line where only the wikitext contains the phrase, such as in a footnote, and not the text that readers saw. An optional `note` explains a gap or a redirect and names the address or title to try. Terminal output replaces control characters.
+- `--full` shows the whole text in wiki or file mode, and with `--find` every matching line, without cuts. In wiki mode, infoboxes, tables and some templates stay as wikitext.
+- `--json` writes a schema 1 report with mode, source, options, complete and observations in deadline order. Text results include a SHA-256 of the full UTF-8 text, matchingLines and the first 20 matching lines with one-based numbers, or three without `--find`. Excerpts are at most 300 UTF-16 units. `--full` lifts these limits. Check clippedLeft and clippedRight. `markup` marks a line where only the wikitext contains the phrase, such as in a footnote, and not the text that readers saw. An optional `note` explains a gap or a redirect and names the address or title to try. Terminal output replaces control characters.
 - With two dates, comparison.outcome is `same-capture`, `same` (distinct captures with equal digests), `different` or `unknown` (missing evidence or digest). Digests cover the whole record, even when the matching lines agree. Two observations cannot establish the moment of change or exclude intervening edits.
 
 | Exit | Meaning |

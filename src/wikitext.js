@@ -3,7 +3,16 @@
 const footnotes =
   /^(?:sfn|sfnp|sfnm|sfnmp|efn|efn-..|refn|r|rp|cn|fact|when|who|where|which|why|vague|or|by whom|according to whom|specify|quantify|clarify|dubious|citation needed.*|better source needed|full citation needed|page needed|failed verification|verify source|disputed inline|pov statement|update inline|update after|dead link|anchor|clear|short description|toc.*|pp|pp-.*|use .* dates|use .* english)$/
 const wrappers = /^(?:nowrap|nobr|lang|transl|transliteration|linktext|small|smaller|big|abbr)$/
-const signs = { nbsp: ' ', snd: ' – ', spnd: ' – ', ndash: '–', mdash: '—', "'": "'", "'s": "'s" }
+// U+E005 is an apostrophe that is no mark for italics, as in ''Time''{{'s}}.
+const signs = {
+  nbsp: ' ',
+  snd: ' – ',
+  spnd: ' – ',
+  ndash: '–',
+  mdash: '—',
+  "'": '\uE005',
+  "'s": '\uE005s',
+}
 const entities = {
   nbsp: ' ',
   thinsp: ' ',
@@ -19,6 +28,30 @@ const entities = {
   amp: '&',
 }
 
+// {{As of|2014|12|lc=y}} reads "as of December 2014".
+const months =
+  'January February March April May June July August September October November December'.split(' ')
+function asOf(parts) {
+  const named = {}
+  const values = []
+  for (const part of parts) {
+    const [, key, value] = /^\s*([\w-]+)\s*=([^]*)$/.exec(part) ?? []
+    if (key) named[key.toLowerCase()] = value.trim()
+    else values.push(part.trim())
+  }
+  if (named.alt) return named.alt
+  const yes = (name) => named[name] && !/^(?:no?|false|0)$/i.test(named[name])
+  const [year, number, day] = values
+  const month = months[number - 1] ?? number
+  const date =
+    day && /^(?:us|mdy)$/i.test(named.df)
+      ? month + ' ' + Number(day) + ', ' + year
+      : [day && Number(day), month, year].filter(Boolean).join(' ')
+  const words = yes('since') ? 'Since' : 'As of'
+  const first = named.bare ? '' : yes('lc') ? words.toLowerCase() : words
+  return [first, named.pre, date + (named.post ?? '')].filter(Boolean).join(' ')
+}
+
 // Every replacement keeps the line breaks of the original, so that line numbers stay the same.
 const count = (text) => text.split('\n').length - 1
 const keep = (inner, shown) => '\n'.repeat(count(inner) - count(shown)) + shown
@@ -29,6 +62,7 @@ function template(inner) {
   const name = head.trim().toLowerCase().replaceAll('_', ' ')
   if (footnotes.test(name)) return keep(inner, '')
   if (Object.hasOwn(signs, name)) return keep(inner, signs[name])
+  if (/^as ?of$/.test(name) && rest.length) return keep(inner, asOf(rest))
   const values = rest.filter((part) => !/^\s*[\w-]+\s*=/.test(part))
   if (wrappers.test(name) && values.length) return keep(inner, values.at(name === 'abbr' ? 0 : -1))
   return '\uE000' + inner.replaceAll('|', '\uE004') + '\uE001'
@@ -56,6 +90,29 @@ function link(inner) {
   return keep(inner, rest.length ? rest.join('|') : target.replace(/^\s*:/, ''))
 }
 
+// Two apostrophes begin or end italics, three bold type and five both. In ''Time'''s the third one is
+// an apostrophe. This finds it by the rules of Wikipedia, which look at each line on its own.
+function unquote(line) {
+  const parts = line.split(/(''+)/)
+  const marks = []
+  for (let i = 1; i < parts.length; i += 2) {
+    const more = parts[i].length === 4 ? 1 : Math.max(parts[i].length - 5, 0)
+    parts[i - 1] += "'".repeat(more)
+    marks.push({ i, size: parts[i].length - more })
+  }
+  const odd = (size) => marks.filter((mark) => mark.size === size || mark.size === 5).length % 2
+  if (odd(2) && odd(3)) {
+    // It stands after a word of one letter, as in l'''amour'', or else after the first word.
+    const before = marks.filter(({ size }) => size === 3).map(({ i }) => i - 1)
+    const word =
+      before.find((i) => / [^ ]$/.test(parts[i])) ??
+      before.find((i) => !parts[i].endsWith(' ')) ??
+      before[0]
+    if (word !== undefined) parts[word] += "'"
+  }
+  return parts.filter((_, i) => i % 2 === 0).join('')
+}
+
 // Replace the innermost pairs first, until nothing changes.
 function resolve(text, pair, replace) {
   for (let depth = 0; depth < 40; depth++) {
@@ -69,14 +126,17 @@ function resolve(text, pair, replace) {
 export function readable(wikitext) {
   let text = wikitext
     .replace(/\r\n?/g, '\n')
-    .replace(/[\uE000-\uE004]/g, '')
+    .replace(/[\uE000-\uE005]/g, '')
     .replace(/<!--[\s\S]*?(?:-->|$)/g, (all) => keep(all, ''))
     .replace(/<ref(?:\s[^<>]*)?\/>/gi, (all) => keep(all, ''))
     .replace(/<ref(?:\s[^<>]*)?>(?:(?!<\/?ref\b)[\s\S])*<\/ref\s*>/gi, (all) => keep(all, ''))
   text = resolve(text, /\[\[([^[\]]*)\]\]/g, link)
   text = resolve(text, /\{\{([^{}]*)\}\}/g, template)
     .replace(/\[(?:https?:)?\/\/[^\s[\]]+(?:[^\S\n]([^[\]\n]*))?\]/gi, '$1')
-    .replace(/'{2,5}/g, '')
+    .split('\n')
+    .map(unquote)
+    .join('\n')
+    .replaceAll('\uE005', "'")
     .replace(/<br[^<>\n]*>/gi, ' ')
     .replace(/<\/?[a-z][^<>\n]*>/gi, '')
     .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (all, decimal, hex, name) => {
