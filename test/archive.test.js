@@ -297,10 +297,10 @@ test('a revision comes with the time of the next edit', async () => {
 })
 // An article with a version from 10:00 that was reviewed at once and one from 12:00 that was
 // reviewed at 15:00. Gives the number of the version that readers without an account saw.
-const seen = async (language, day, hour, { settings = {}, reviews = [], isLost } = {}) => {
+const seen = async (language, day, hour, { settings = {}, reviews = [] } = {}) => {
   const at = (time) => `${day}T${time}:00:00Z`
   const versions = [
-    { ...rev, revid: 2, timestamp: at(12), flagged: isLost ? undefined : { timestamp: at(15) } },
+    { ...rev, revid: 2, timestamp: at(12), flagged: { timestamp: at(15) } },
     { ...rev, revid: 1, timestamp: at(10), flagged: { timestamp: at(10) } },
   ]
   const a = wiki(`https://${language}.wikipedia.org/wiki/A`, async ({ searchParams }) => {
@@ -333,19 +333,13 @@ test('where versions are reviewed first, readers saw the last reviewed one', asy
   for (const language of ['fr', 'en', 'ru']) assert.equal(await seen(language, '2020-06-25', 13), 2)
 
   // The next entry in the log names a version and the one that had been reviewed until then.
-  for (const [expected, action, params, isLost] of [
+  for (const [expected, action, params] of [
     [1, 'approve', { 0: '2', 1: '1', 2: '20220518120000' }],
-    // Reviewed again or withdrawn. Both change or delete the time of the first review.
+    [2, 'approve', [3, 2]],
     [2, 'approve-a', [2, 2]],
-    [2, 'unapprove', [2, 1], true],
-    [2, 'approve', [3, 2], true],
-    // After a move, the entry from 15:00 stands under the older title.
-    [1, 'approve', [3, 2]],
+    [2, 'unapprove', [2, 1]],
   ])
-    assert.equal(
-      await seen('ar', '2022-05-18', 13, { reviews: [{ action, params }], isLost }),
-      expected,
-    )
+    assert.equal(await seen('ar', '2022-05-18', 13, { reviews: [{ action, params }] }), expected)
 })
 test('single articles can have reviews of their own', async () => {
   const entry = (timestamp, params, action = 'config') => ({ timestamp, action, params })

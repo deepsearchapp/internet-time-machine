@@ -78,8 +78,8 @@ export async function lastReviewed(query, language, title, log, cutoff) {
   const last = pages[0].revisions.find(
     ({ revid, flagged }) =>
       flagged?.timestamp <= cutoff ||
-      (revid === next && action.startsWith('unapprove')) ||
-      (revid === before && (revid === next || !flagged)),
+      revid === before ||
+      (revid === next && action.startsWith('unapprove')),
   )
   if (last) return last.revid
   // Nothing had been reviewed by then, or the review is too far back or lost.
