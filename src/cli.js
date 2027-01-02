@@ -64,6 +64,7 @@ function render(report) {
       out.push('  Too old to use.')
       continue
     }
+    if (o.nextEdit !== undefined) out.push('  Next edit  ' + (o.nextEdit ?? 'none so far'))
     if (o.lines) {
       for (const line of o.lines)
         out.push(
