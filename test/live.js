@@ -23,6 +23,17 @@ const found = await research(wiki('https://en.wikipedia.org/wiki/Pluto'), {
 assert.equal(found.observations[0].lines[0].number, 6)
 console.log('As read', found.observations[0].lines[0].excerpt.slice(0, 80))
 
+const german = await research(wiki('https://de.wikipedia.org/wiki/Pluto'), {
+  mode: 'wiki',
+  find: 'Pluto ist ein Zwergplanet',
+  cutoffs: ['2006-08-20T23:59:59Z', '2006-09-01T23:59:59Z'],
+})
+assert.deepEqual(
+  german.observations.map((o) => o.matchingLines),
+  [0, 1],
+)
+console.log('In German', german.observations[1].citation)
+
 const index = await research(web('https://example.org/'), {
   mode: 'web',
   cutoffs: ['2020-01-01T23:59:59Z'],
