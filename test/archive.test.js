@@ -910,6 +910,14 @@ test('a long run of spaces, open tags or values does not stop it', async () => {
   assert.equal(french.lines[0].excerpt, long)
   assert.ok(performance.now() - start < 4000)
 })
+test('a version with hidden text is a gap with a reason', async () => {
+  const hidden = { ...rev, slots: { main: { texthidden: true } } }
+  const a = wiki('A', async () => pages({ revisions: [hidden] }))
+  const { complete, observations } = await research(a, { mode: 'wiki', cutoffs: [cutoff] })
+  assert.equal(complete, false)
+  assert.equal(observations[0].status, 'gap')
+  assert.match(observations[0].note, new RegExp(`hidden .* ${cutoff}: https:.*oldid=11$`))
+})
 test('invalid, hidden or ambiguous sources', async () => {
   assert.throws(() => wiki('A|B'))
   for (const data of [

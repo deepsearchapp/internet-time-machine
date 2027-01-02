@@ -54,7 +54,7 @@ Each answer gives the time of the next edit, so you know how long this version w
 
 On some Wikipedias, experienced editors review new versions. Until then, readers without an account see the last reviewed one. This holds for all articles of the German, Polish, Turkish, Arabic, Hungarian and five smaller Wikipedias, and elsewhere for single articles, now about 4,500 English and 12,000 Russian ones. The CLI gives the version that those readers saw. If a newer one was still waiting for review, a `note` links to it. A `note` also tells you if Wikipedia's data doesn't show which version they saw, as in some articles that were deleted and restored.
 
-The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. The CLI does not follow redirects. It knows what common templates showed at that time, but it does not load their old versions. If a title leads only to a redirect, as after a rename, a `note` names the article to look up. A revision documents what an editor wrote. Check primary sources for the event itself.
+The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. If Wikipedia has hidden the text of a version, a `note` says so. The CLI does not follow redirects. It knows what common templates showed at that time, but it does not load their old versions. If a title leads only to a redirect, as after a rename, a `note` names the article to look up. A revision documents what an editor wrote. Check primary sources for the event itself.
 
 ## Locate a web capture
 
