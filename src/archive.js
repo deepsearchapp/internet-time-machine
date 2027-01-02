@@ -4,6 +4,11 @@ export function requireThat(pass, message) {
   if (!pass) throw new Error(message)
 }
 
+// Marks that nobody sees, such as soft hyphens and the direction of the text.
+// U+200C and U+200D are no such marks. Persian and Hindi words need them.
+export const unseen = /[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g
+export const unprintable = /(?![\u200C\u200D])\p{C}/u
+
 export function instant(value, allowDay = false) {
   const v = allowDay && /^\d{4}-\d\d-\d\d$/.test(value) ? value + 'T23:59:59Z' : value
   requireThat(

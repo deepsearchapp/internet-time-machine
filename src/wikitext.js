@@ -1,17 +1,33 @@
+import { unseen } from './archive.js'
+import { local } from './languages.js'
+
 // Wikitext about as its readers saw it, with one entry per line. A template that needs Wikipedia
 // to work out its result stays as it is, so nothing disappears without a trace.
+// Notes whose text stands elsewhere, and settings of the page.
 const footnotes =
-  /^(?:sfn|sfnp|sfnm|sfnmp|efn|efn-..|refn|r|rp|cn|fact|when|who|where|which|why|vague|or|by whom|according to whom|specify|quantify|clarify|dubious|citation needed.*|better source needed|full citation needed|page needed|failed verification|verify source|disputed inline|pov statement|update inline|update after|dead link|anchor|clear|short description|toc.*|pp|pp-.*|use .* dates|use .* english)$/
-const wrappers = /^(?:nowrap|nobr|lang|transl|transliteration|linktext|small|smaller|big|abbr)$/
-// U+E005 is an apostrophe that is no mark for italics, as in ''Time''{{'s}}.
+  /^(?:sfnm?p?|efn|efn-..|refn|refnest|notetag|#tag:ref|r|rp|anchor|clear|short description|toc(?:[ -].*|left|right|limit)?|pp-.*|use .* dates|use .* english)$/
+// Doubts about a statement. In many languages they contain it, as in {{cn|Nacque nel 1889.}}.
+const doubts =
+  /^(?:cn|fact|when|who|where|which|why|vague|or|by whom|according to whom|specify|quantify|clarify|dubious|citation needed.*|better source needed|full citation needed|page needed|failed verification|verify source|disputed inline|pov statement|update inline|update after|dead link|pp)$/
+const wrappers = /^(?:nowrap|nobr|small|smaller|big|abbr)$/
+
+// Signs that stand for themselves are hidden from U+E100 on, until the markup is gone.
+const hide = (text) =>
+  text.replace(/['[\]{}|<>]/g, (sign) => String.fromCharCode(0xe100 + sign.charCodeAt(0)))
+const show = (text) =>
+  text.replace(/[\uE100-\uE17F]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - 0xe100))
+// U+E005 is the place of a footnote, a tag or the end of a link. Apostrophes on both sides of it
+// don't count together, as in [[Time (magazine)|''Time'']]'s.
+const apart = (text) => '\uE005' + text + '\uE005'
 const signs = {
   nbsp: ' ',
   snd: ' – ',
   spnd: ' – ',
   ndash: '–',
   mdash: '—',
-  "'": '\uE005',
-  "'s": '\uE005s',
+  "'": hide("'"),
+  "'s": hide("'") + 's',
+  co2: 'CO2',
 }
 const entities = {
   nbsp: ' ',
@@ -26,19 +42,45 @@ const entities = {
   lt: '<',
   gt: '>',
   amp: '&',
+  shy: '',
+  lrm: '',
+  rlm: '',
+  zwj: '\u200D',
+  zwnj: '\u200C',
+}
+
+// The words in English articles. Other wikis have more of them, and accept these too.
+const english = {
+  language: 'en',
+  pictures: ['File', 'Image'],
+  categories: ['Category'],
+  options: (
+    '$1px thumb thumb=$1 thumbnail thumbnail=$1 frame framed enframed frameless border left right center ' +
+    'centre none baseline sub super sup top text-top middle bottom text-bottom upright upright=$1 alt=$1 ' +
+    'link=$1 class=$1 lang=$1 page=$1'
+  ).split(' '),
+}
+
+// Values come in order, as in {{Date|11|janvier|1922}}, or with a name or number, as in {{lang|en|2=word}}.
+function parameters(parts) {
+  const values = []
+  const named = {}
+  let next = 0
+  for (const part of parts) {
+    // The signs of a template that stays can have names and values of their own.
+    const [, key, value] = /^([^=\uE000]*)=([^]*)$/.exec(part) ?? []
+    const name = key?.trim().toLowerCase()
+    if (key === undefined) values[next++] = part
+    else if (/^[1-9]$/.test(name)) values[name - 1] = value
+    else named[name] = value.trim()
+  }
+  return { values, named }
 }
 
 // {{As of|2014|12|lc=y}} reads "as of December 2014".
 const months =
   'January February March April May June July August September October November December'.split(' ')
-function asOf(parts) {
-  const named = {}
-  const values = []
-  for (const part of parts) {
-    const [, key, value] = /^\s*([\w-]+)\s*=([^]*)$/.exec(part) ?? []
-    if (key) named[key.toLowerCase()] = value.trim()
-    else values.push(part.trim())
-  }
+function asOf(values, named) {
   if (named.alt) return named.alt
   const yes = (name) => named[name] && !/^(?:no?|false|0)$/i.test(named[name])
   const [year, number, day] = values
@@ -56,38 +98,72 @@ function asOf(parts) {
 const count = (text) => text.split('\n').length - 1
 const keep = (inner, shown) => '\n'.repeat(count(inner) - count(shown)) + shown
 
+// What readers saw in place of a template, if that is known.
+function shownBy(name, rest, language, at) {
+  const { values: all, named } = parameters(rest)
+  const values = Array.from(all, (value = '') => value.trim())
+  const table = local[language] ?? {}
+  if (Object.hasOwn(table, name)) return table[name](values, named, all, at)
+  const english = language === 'en' || language === 'simple'
+  if (Object.hasOwn(signs, name) && /^\d*$/.test(values.join(''))) return signs[name]
+  if (footnotes.test(name)) return ''
+  if (doubts.test(name)) return 'text' in named || (values.length && !english) ? undefined : ''
+  if (/^as ?of$/.test(name) && values.length && english) return asOf(values, named)
+  if (name === 'lang' && values.length === 2) return all[1]
+  if (/^translit(?:eration)?$|^transl$/.test(name) && values.length > 1) return all.at(-1)
+  if (name === 'linktext') return values.join('')
+  // In some languages {{smaller|80%|text}} gives a size first.
+  if (wrappers.test(name) && !(name === 'smaller' && values.length > 1)) return all[0]
+}
+
 // Private-use characters stand for {{, | and }} of a template that stays, and for the ends of a picture.
-function template(inner) {
-  const [head, ...rest] = inner.split('|')
-  const name = head.trim().toLowerCase().replaceAll('_', ' ')
-  if (footnotes.test(name)) return keep(inner, '')
-  if (Object.hasOwn(signs, name)) return keep(inner, signs[name])
-  if (/^as ?of$/.test(name) && rest.length) return keep(inner, asOf(rest))
-  const values = rest.filter((part) => !/^\s*[\w-]+\s*=/.test(part))
-  if (wrappers.test(name) && values.length) return keep(inner, values.at(name === 'abbr' ? 0 : -1))
-  return '\uE000' + inner.replaceAll('|', '\uE004') + '\uE001'
-}
-
-// The last part of a picture is its caption. A template in it has pipes of its own.
-function caption(inner) {
-  let depth = 0
-  for (let i = inner.length - 1; i > 0; i--) {
-    const pair = inner.slice(i - 1, i + 1)
-    if (pair === '}}' || pair === '{{') {
-      depth += pair === '}}' ? 1 : -1
-      i--
-    } else if (inner[i] === '|' && depth <= 0) return inner.slice(i + 1)
+function templates(language, at) {
+  return (inner) => {
+    const [head, ...rest] = inner.split('|')
+    const name = head.trim().toLowerCase().replaceAll('_', ' ')
+    const shown = shownBy(name, rest, language, at)
+    if (shown !== undefined) return keep(inner, apart(shown))
+    return '\uE000' + inner.replaceAll('|', '\uE004') + '\uE001'
   }
-  return ''
 }
 
-function link(inner) {
-  const [target, ...rest] = inner.split('|')
-  if (/^\s*(?:file|image)\s*:/i.test(target)) return '\uE002' + keep(inner, caption(inner)) + '\uE003'
-  // Categories and the links to other languages stand beside an article.
-  if (/^\s*category\s*:/i.test(target) || /^(?:[a-z]{2,3}|simple)(?:-[a-z]+)*:[^|]*$/.test(inner))
-    return keep(inner, '')
-  return keep(inner, rest.length ? rest.join('|') : target.replace(/^\s*:/, ''))
+// The caption of a picture is its last part that is no option, such as "thumb" or "220px".
+// A template in it has pipes of its own.
+function caption(inner, option) {
+  const parts = []
+  let depth = 0
+  for (const part of inner.split('|')) {
+    if (depth > 0) parts.push(parts.pop() + '|' + part)
+    else parts.push(part)
+    depth = Math.max(depth + part.split('{{').length - part.split('}}').length, 0)
+  }
+  return parts.slice(1).findLast((part) => !option.test(part.trim())) ?? ''
+}
+
+// "$1px" stands for a size such as 220px or 220x150px, "alt=$1" for any text.
+const pattern = (word) =>
+  word
+    .replace(/[.*+?^()|[\]{}\\]/g, '\\$&')
+    .replace(/^\$1/, '[\\dx]+\\s*')
+    .replace('$1', '[^]*')
+    .replace(/[ _]/g, '[ _]')
+function links({ pictures, categories, options }) {
+  const prefix = (names) => new RegExp('^\\s*(?:' + names.map(pattern).join('|') + ')\\s*:', 'i')
+  const picture = prefix(pictures)
+  const category = prefix(categories)
+  const option = new RegExp('^(?:' + options.map(pattern).join('|') + ')$')
+  return (inner) => {
+    const [target, ...rest] = inner.split('|')
+    if (picture.test(target)) return '\uE002' + keep(inner, caption(inner, option)) + '\uE003'
+    // Categories and the links to other languages stand beside an article.
+    if (category.test(target) || /^(?:[a-z]{2,3}|simple)(?:-[a-z]+)*:[^|]*$/.test(inner))
+      return keep(inner, apart(''))
+    // Apostrophes in the text of a link count on their own. In a title they are no marks.
+    return keep(
+      inner,
+      apart(rest.length ? unquote(rest.join('|')) : hide(target.replace(/^\s*:/, ''))),
+    )
+  }
 }
 
 // Two apostrophes begin or end italics, three bold type and five both. In ''Time'''s the third one is
@@ -103,9 +179,10 @@ function unquote(line) {
   const odd = (size) => marks.filter((mark) => mark.size === size || mark.size === 5).length % 2
   if (odd(2) && odd(3)) {
     // It stands after a word of one letter, as in l'''amour'', or else after the first word.
+    // Only letters of the English alphabet count, because Wikipedia looks at bytes.
     const before = marks.filter(({ size }) => size === 3).map(({ i }) => i - 1)
     const word =
-      before.find((i) => / [^ ]$/.test(parts[i])) ??
+      before.find((i) => / [!-~]$/.test(parts[i])) ??
       before.find((i) => !parts[i].endsWith(' ')) ??
       before[0]
     if (word !== undefined) parts[word] += "'"
@@ -123,27 +200,49 @@ function resolve(text, pair, replace) {
   return text
 }
 
-export function readable(wikitext) {
+// Wikipedia shows any other tag as text, as in "<value> if <condition>".
+const tag =
+  /<\/?(?:abbr|b|bd[io]|big|blockquote|ce|center|chem|cite|code|dd|del|dfn|div|dl|dt|em|font|gallery|h[1-6r]|i|imagemap|includeonly|ins|kbd|li|mapframe|maplink|mark|math|noinclude|nowiki|ol|onlyinclude|p|poem|pre|q|r[bpt]|ref|references|ruby|s|samp|score|section|small|source|span|strike|strong|su[bp]|syntaxhighlight|table|td|templatestyles|th|time|timeline|tr|tt|u|ul|var|wbr)(?![\w-])[^<>\n]*>/gi
+
+// Wikipedia shows what stands in these tags as it is.
+const asIs =
+  /<!--[\s\S]*?(?:-->|$)|<(nowiki|math|chem|ce|pre|syntaxhighlight|source)(?:\s[^<>]*)?(?<!\/)>(?:(?!<\1\b)[\s\S])*?<\/\1\s*>/gi
+
+// The text as it was shown at some moment. Without one, it is today's.
+export function readable(wikitext, words = {}, at = '9999') {
+  const language = words.language ?? english.language
+  const all = {
+    pictures: [...english.pictures, ...(words.pictures ?? [])],
+    categories: [...english.categories, ...(words.categories ?? [])],
+    options: [...english.options, ...(words.options ?? [])],
+  }
   let text = wikitext
     .replace(/\r\n?/g, '\n')
-    .replace(/[\uE000-\uE005]/g, '')
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, (all) => keep(all, ''))
-    .replace(/<ref(?:\s[^<>]*)?\/>/gi, (all) => keep(all, ''))
-    .replace(/<ref(?:\s[^<>]*)?>(?:(?!<\/?ref\b)[\s\S])*<\/ref\s*>/gi, (all) => keep(all, ''))
-  text = resolve(text, /\[\[([^[\]]*)\]\]/g, link)
-  text = resolve(text, /\{\{([^{}]*)\}\}/g, template)
-    .replace(/\[(?:https?:)?\/\/[^\s[\]]+(?:[^\S\n]([^[\]\n]*))?\]/gi, '$1')
+    .replace(/[\uE000-\uE005\uE100-\uE17F]/g, '')
+    .replace(asIs, (found, tag) =>
+      tag ? apart(hide(found.replace(/^<[^<>]*>|<[^<>]*>$/g, ''))) : keep(found, ''),
+    )
+    .replace(/<ref(?:\s[^<>]*)?\/>/gi, (found) => keep(found, apart('')))
+    .replace(/<ref(?:\s[^<>]*)?>(?:(?!<\/?ref\b)[\s\S])*<\/ref\s*>/gi, (found) =>
+      keep(found, apart('')),
+    )
+  text = resolve(text, /\[\[([^[\]]*)\]\]/g, links(all))
+  text = resolve(text, /\{\{([^{}]*)\}\}/g, templates(language, at))
+    .replace(/\[(?:https?:)?\/\/[^\s[\]]+(?:[^\S\n]([^[\]\n]*))?\]/gi, (_, shown = '') =>
+      apart(shown),
+    )
     .split('\n')
     .map(unquote)
     .join('\n')
-    .replaceAll('\uE005', "'")
+    .replaceAll('\uE005', '')
     .replace(/<br[^<>\n]*>/gi, ' ')
-    .replace(/<\/?[a-z][^<>\n]*>/gi, '')
+    .replace(tag, '')
     .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (all, decimal, hex, name) => {
       if (name) return entities[name.toLowerCase()] ?? all
       const code = decimal ? Number(decimal) : parseInt(hex, 16)
       return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '
     })
+    .replace(unseen, '')
     .replace(/[^\S\n]+/g, ' ')
   let depth = 0
   let table = false
@@ -155,9 +254,9 @@ export function readable(wikitext) {
       else if (/^[\uE001\uE003]/.test(part)) depth--
       else if (!depth) outside += part
     }
-    const prose = !table && /^\s*[\p{L}\p{N}"'(]/u.test(outside)
+    const prose = !table && /^\s*(?![[{])[\p{L}\p{N}\p{Ps}\p{Pi}\p{Pf}"'¿¡]/u.test(show(outside))
     if (/^\s*\|\}/.test(line)) table = false
     const shown = line.replaceAll('\uE000', '{{').replaceAll('\uE001', '}}').replaceAll('\uE004', '|')
-    return { prose, text: shown.replace(/[\uE002\uE003]/g, '').trim() }
+    return { prose, text: show(shown.replace(/[\uE002\uE003]/g, '')).trim() }
   })
 }

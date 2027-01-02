@@ -393,6 +393,31 @@ test('an apostrophe beside italics stays', async () => {
   ])
     assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
 })
+test('apostrophes beside links, footnotes and tags count as they do on Wikipedia', async () => {
+  for (const [line, text] of [
+    [
+      "[[Time (magazine)|''Time'']]'s and [[Newsweek|''Newsweek'']]'s list.",
+      "Time's and Newsweek's list.",
+    ],
+    [
+      "[http://a.example ''Times'']'s and [http://a.example ''Post'']'s site.",
+      "Times's and Post's site.",
+    ],
+    [
+      "It was ''big''<ref>x</ref>''.'' And {{nowrap|''small''}}'s end.",
+      "It was big. And small's end.",
+    ],
+    [
+      "<nowiki>''</nowiki>[[Blank Space]]<nowiki>''</nowiki> and <nowiki>{{cn}}</nowiki>",
+      "''Blank Space'' and {{cn}}",
+    ],
+    [
+      "Write <value> for <math>f''(x)</math> in <small>''x''</small>.",
+      "Write <value> for f''(x) in x.",
+    ],
+  ])
+    assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
+})
 test('the address of an article names it', async () => {
   for (const address of [
     'https://en.wikipedia.org/wiki/New_York_City',
@@ -401,8 +426,265 @@ test('the address of an article names it', async () => {
   ])
     assert.equal(wiki(address).source, 'New York City')
   assert.equal(wiki('AC/DC').source, 'AC/DC')
-  for (const other of ['https://de.wikipedia.org/wiki/Pluto', 'https://en.wikipedia.org/wiki/%FF'])
+  for (const other of ['https://de.wiktionary.org/wiki/Pluto', 'https://en.wikipedia.org/wiki/%FF'])
     assert.throws(() => wiki(other), /English Wikipedia article title or link/)
+})
+const german = {
+  namespaces: { 6: { id: 6, name: 'Datei' }, 14: { id: 14, name: 'Kategorie' } },
+  namespacealiases: [{ id: 6, alias: 'Bild' }],
+  magicwords: [
+    { name: 'img_thumbnail', aliases: ['mini', 'thumb'] },
+    { name: 'img_upright', aliases: ['hochkant', 'hochkant=$1'] },
+    { name: 'img_width', aliases: ['$1px'] },
+  ],
+}
+// One article of another Wikipedia, as its API answers.
+const foreign = async (address, content, options, at = cutoff) => {
+  const old = { ...rev, timestamp: at, slots: { main: { content, contentmodel: 'wikitext' } } }
+  const answer = pages({ revisions: [old] })
+  const a = wiki(address, async () => ({ query: { ...answer.query, ...german } }))
+  return (await research(a, { mode: 'wiki', cutoffs: [at], ...options })).observations[0]
+}
+test('an article in another language is read from its own wiki', async () => {
+  const asked = []
+  const a = wiki('https://de.m.wikipedia.org/wiki/Was_ist_was%3F?x=1#Geschichte', async (url) => {
+    asked.push(url)
+    return pages({ missing: true })
+  })
+  assert.equal(a.source, 'https://de.wikipedia.org/wiki/Was_ist_was%3F')
+  const { note } = await a.lookup(cutoff)
+  assert.equal(note, 'de.wikipedia.org has no article with this title now.')
+  assert.equal(asked[0].host, 'de.wikipedia.org')
+  assert.equal(asked[0].searchParams.get('titles'), 'Was ist was?')
+  for (const [address, source] of [
+    ['zh.wikipedia.org/zh-tw/%E5%86%A5', 'https://zh.wikipedia.org/wiki/%E5%86%A5'],
+    ['https://zh-min-nan.wikipedia.org/wiki/A', 'https://zh-min-nan.wikipedia.org/wiki/A'],
+    // Persian words need the sign U+200C.
+    [
+      'https://fa.wikipedia.org/wiki/%D8%A2%D8%A8%E2%80%8C%D9%88',
+      'https://fa.wikipedia.org/wiki/%D8%A2%D8%A8%E2%80%8C%D9%88',
+    ],
+  ])
+    assert.equal(wiki(address).source, source)
+
+  const o = await foreign(
+    'https://de.wikipedia.org/wiki/Pluto',
+    [
+      '[[Datei:Pluto.jpg|mini|hochkant=1.2|Pluto im Jahr 2015]]',
+      '[[Bild:Pluto.jpg|mini|220px]]',
+      "„'''Pluto'''“ ist ein [[Zwergplanet]] im Kuiper&shy;gürtel, seit {{As of|2006}}.",
+      '[[Kategorie:Zwergplanet]]',
+    ].join('\n'),
+    { full: true },
+  )
+  assert.equal(o.citation, 'https://de.wikipedia.org/w/index.php?oldid=11')
+  assert.deepEqual(
+    o.lines.map((line) => line.excerpt),
+    ['Pluto im Jahr 2015', '„Pluto“ ist ein Zwergplanet im Kuipergürtel, seit {{As of|2006}}.'],
+  )
+  const first = await foreign(
+    'https://de.wikipedia.org/wiki/Pluto',
+    '[[Datei:A.jpg|mini|B]]\n„C“ ist D.',
+  )
+  assert.equal(first.lines[0].number, 2)
+
+  const moved = await foreign(
+    'https://de.wikipedia.org/wiki/Birma',
+    '#WEITERLEITUNG [[Myanmar (Land)]]',
+  )
+  assert.equal(
+    moved.note,
+    'This revision is only a redirect to "Myanmar (Land)". Try https://de.wikipedia.org/wiki/Myanmar_(Land)',
+  )
+})
+test('common templates of other languages read as they did, others stay', async () => {
+  for (const [language, line, text] of [
+    [
+      'fr',
+      'Le {{Date|11|janvier|1922}}, le {{date|1 mai 1940|en France}}.',
+      'Le 11 janvier 1922, le {{date|1 mai 1940|en France}}.',
+    ],
+    [
+      'fr',
+      'Le {{date|01|mai|1940|en France}} et en {{date||mars|1941}}.',
+      'Le 1er mai 1940 et en mars 1941.',
+    ],
+    [
+      'fr',
+      'Le {{date|4/5/2002}}, le {{date|31|juin|2002}} à {{unité|1.27 e14|m}}.',
+      'Le {{date|4/5/2002}}, le {{date|31|juin|2002}} à {{unité|1.27 e14|m}}.',
+    ],
+    ['fr', 'Il a {{unité|16400.5|m|3}}, {{nombre|5|à=3|pays}}.', 'Il a 16 400,5 m3, 5 à 3 pays.'],
+    [
+      'fr',
+      'De {{nombre|10|–=12|ans}}, {{unité|0,12345|m²}}, {{nb|15000 à 20000 ans}}, {{nb|2-3}}.',
+      'De 10–12 ans, 0,123 45 m2, 15 000 à 20 000 ans, {{nb|2-3}}.',
+    ],
+    [
+      'fr',
+      'De {{unité|3|ou plus=x|km}} à {{tmp|-80|°C}}.',
+      'De {{unité|3|ou plus=x|km}} à −80 °C.',
+    ],
+    [
+      'fr',
+      "Au {{s-|XIX}}, {{s|I|er}}, {{citation|l'eau}}<ref>a</ref>{{,}}<ref>b</ref>.",
+      "Au XIXe siècle, Ier siècle, « l'eau ».",
+    ],
+    ['it', 'A {{M|-26.1|u=°C}} e {{M|1|e=3|u=m}}.', 'A −26,1 °C e {{M|1|e=3|u=m}}.'],
+    [
+      'es',
+      'El {{siglo|XX||s}}, {{siglo|V|a}}, {{esd|8848 m}}.{{Harvnp|Hotta|2015}}',
+      'El siglo XX, V a. C., 8848 m.',
+    ],
+    [
+      'ru',
+      'В {{iw|Обозрение Индии|Обозрении Индии|en|Survey}} {{s|11 м}}.',
+      'В Обозрении Индии 11 м.',
+    ],
+    [
+      'ru',
+      'И {{не переведено|Риваль, Антуан|Антуан Риваль|en|Rivalz}}, {{Не переведено|:en:Rope|Верёвка|верёвке}}.',
+      'И Антуан Риваль, верёвке.',
+    ],
+    ['pl', 'To {{K|de|Bezirk}}.{{odn|Jarosz|2022}}', 'To Bezirk.'],
+    ['ro', 'În {{Ill-wd|Q1|3=Africa}} și {{Ill-wd|Q2}}.', 'În Africa și {{Ill-wd|Q2}}.'],
+    ['ro', 'Are {{dim|1600|m}}, {{dim|1.5|2.5|km}}.', 'Are 1.600 m, 1,5–2,5 km.'],
+    [
+      'fr',
+      'De {{tmp|-1|47|°C}} à {{tmp|50|°F}} en {{date|Mai 1989}}.',
+      'De −1 à 47 °C à {{tmp|50|°F}} en Mai 1989.',
+    ],
+    ['es', 'La {{ord|2|ª}} y {{ord}}.', 'La 2ª y {{ord}}.'],
+    ['ja', 'A{{Anchor|B|C}}、{{Anchor|D}}。', 'AC、D。'],
+    ['de', 'Das {{s|XX}} und {{constructor|x}}.', 'Das {{s|XX}} und {{constructor|x}}.'],
+  ]) {
+    const o = await foreign(`https://${language}.wikipedia.org/wiki/A`, line, { full: true })
+    assert.equal(o.lines[0].excerpt, text)
+  }
+})
+test('templates read as they did at that time, or stay', async () => {
+  for (const [language, line, ...times] of [
+    [
+      'es',
+      'A {{lang-fr|mot}}',
+      ['2015', 'A en francés: mot'],
+      ['2018', 'A {{lang-fr|mot}}'],
+      ['2023', 'A en francés: mot'],
+    ],
+    [
+      'ru',
+      'Гора {{lang|en|Everest}}, {{lang-pl|Czomolungma}}.',
+      ['2023', 'Гора Everest, {{lang-pl|Czomolungma}}.'],
+      ['2025', 'Гора Everest, пол. Czomolungma.'],
+      ['2026', 'Гора англ. Everest, пол. Czomolungma.'],
+    ],
+    ['ko', '{{llang|tr|Ağrı}}', ['2022', '{{llang|tr|Ağrı}}'], ['2023', '튀르키예어: Ağrı']],
+    ['pl', 'To {{fakt|stoi}}.{{fakt}}', ['2009', 'To {{fakt|stoi}}.'], ['2012', 'To stoi.']],
+    [
+      'pt',
+      '{{japonês|metrópole|都|to}}',
+      ['2010', '{{japonês|metrópole|都|to}}'],
+      ['2012', 'metrópole (都 to)'],
+      ['2016', 'metrópole (都, to)'],
+      ['2022', 'metrópole (都 to)'],
+    ],
+    ['id', 'A {{lang-en|b}}', ['2012', 'A bahasa Inggris: b'], ['2024', 'A {{lang-en|b}}']],
+    [
+      'simple',
+      'An {{clarify|text=old}} house{{clarify}}.',
+      ['2016', 'An {{clarify|text=old}} house.'],
+      ['2025', 'An old house.'],
+    ],
+    [
+      'ru',
+      'О {{не переведено|Rope|Верёвка|верёвке|нем.}} и {{не переведено|есть=:en:Ink|надо=Чернила}}.',
+      ['2012', 'О верёвке и Чернила.'],
+    ],
+    [
+      'fr',
+      'Le {{1er|mai}}, {{unité|2.5|km}}, {{unité|2.5|et=5|tonnes}}.',
+      ['2010', 'Le {{1er|mai}}, 2,5 km, {{unité|2.5|et=5|tonnes}}.'],
+      ['2020', 'Le 1er mai, 2,5 km, 2,5 et 5 tonnes.'],
+    ],
+  ])
+    for (const [year, text] of times) {
+      const address = `https://${language}.wikipedia.org/wiki/A`
+      const o = await foreign(address, line, { full: true }, year + '-04-01T00:00:00Z')
+      assert.equal(o.lines[0].excerpt, text, year)
+    }
+})
+test('a doubt about a statement does not remove the statement', async () => {
+  for (const [line, text] of [
+    [
+      'The museum {{citation needed span|text=opened in 1901|date=May 2020}} and{{cns| closed}}.',
+      'The museum opened in 1901 and closed.',
+    ],
+    [
+      'The {{clarify|text=old|date=May 2020}} house has {{update after|2020|text=five rooms}}.',
+      'The old house has five rooms.',
+    ],
+    [
+      '{{According to whom|Experts}} call it {{vague|text=big}}.{{cn|date=May 2020}}{{dubious|Size}}',
+      'Experts call it big.',
+    ],
+    [
+      'A new mark {{verify source|text=with words}}.',
+      'A new mark {{verify source|text=with words}}.',
+    ],
+  ])
+    assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
+  for (const [language, line, text] of [
+    [
+      'it',
+      '{{Senza fonte|Nacque nel 1889.}} Morì{{citazione necessaria| a Cambridge}}{{cn}}.',
+      'Nacque nel 1889. Morì a Cambridge.',
+    ],
+    ['zh', '{{Fact|全球不允许起降。|time=2019}}', '全球不允许起降。'],
+    ['tr', 'Bu {{cn|çok büyük}} bir ev.{{kaynak belirt}}', 'Bu {{cn|çok büyük}} bir ev.'],
+  ]) {
+    const o = await foreign(`https://${language}.wikipedia.org/wiki/A`, line, { full: true })
+    assert.equal(o.lines[0].excerpt, text)
+  }
+})
+test('a word in another language has the name of the language where readers saw it', async () => {
+  for (const [language, line, text] of [
+    [
+      'ru',
+      '{{lang-en|Mount Everest}}, {{lang|fr|Everest}}, {{lang-xx|a}}',
+      'англ. Mount Everest, Everest, {{lang-xx|a}}',
+    ],
+    [
+      'ko',
+      '({{llang|en|Mount Everest}}, {{llang|en|a|b}})',
+      '(영어: Mount Everest, {{llang|en|a|b}})',
+    ],
+    [
+      'de',
+      '{{lang|en|Everest}}, {{EnS|bicycle|de=Zweirad}}, {{EnS|a|neu=b}}',
+      'Everest, englisch bicycle ‚Zweirad‘, {{EnS|a|neu=b}}',
+    ],
+    ['simple', '{{lang-de|Pluto}}', 'German: Pluto'],
+  ]) {
+    const o = await foreign(`https://${language}.wikipedia.org/wiki/A`, line, { full: true })
+    assert.equal(o.lines[0].excerpt, text)
+  }
+})
+test('a template shows the value that readers saw', async () => {
+  for (const [line, text] of [
+    ['{{big|one|two}} {{nowrap|2=two|1=one}} {{small|2=x|one}}', 'one one one'],
+    ['{{smaller|80%|one}} {{small|a=b}}', '{{smaller|80%|one}} {{small|a=b}}'],
+    ['{{lang|la|2=Roma}} {{nowrap|{{convert|5|km|abbr=on}}}}', 'Roma {{convert|5|km|abbr=on}}'],
+    ['{{lang|la|Roma|x}} {{lang|Roma}}', '{{lang|la|Roma|x}} {{lang|Roma}}'],
+  ])
+    assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
+})
+test('a picture shows its caption, not its options', async () => {
+  for (const [line, text] of [
+    ['[[File:A.jpg|thumb|upright=1.2|Peter Minuit|alt=A pen drawing]]', 'Peter Minuit'],
+    ['[[File:A.jpg|thumb|At {{convert|5|km|mi}}|220x150px]]', 'At {{convert|5|km|mi}}'],
+    ['Written BTC and [[File:B.svg|11px|link=]].', 'Written BTC and .'],
+  ])
+    assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
 })
 test('no revisions yet', async () => {
   assert.equal(await wiki('A', async () => pages({})).lookup(cutoff), undefined)
@@ -451,6 +733,15 @@ test('a failure at Wikipedia is not taken for a wrong title', async () => {
     wiki('A', async () => ({ error })).lookup(cutoff),
     /^Error: Wikipedia could not answer: Database query timed out$/,
   )
+})
+test('a long run of spaces, open tags or values does not stop it', async () => {
+  const start = performance.now()
+  const o = await article('#REDIRECT' + ' '.repeat(80_000) + '<nowiki>'.repeat(50_000))
+  assert.equal(o.status, 'found')
+  const long = '{{date|' + '|'.repeat(500_000) + '}}'
+  const french = await foreign('https://fr.wikipedia.org/wiki/A', long, { full: true })
+  assert.equal(french.lines[0].excerpt, long)
+  assert.ok(performance.now() - start < 4000)
 })
 test('invalid, hidden or ambiguous sources', async () => {
   assert.throws(() => wiki('A|B'))

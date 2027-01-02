@@ -1,4 +1,4 @@
-import { instant, publicUrl, requireThat } from './archive.js'
+import { instant, publicUrl, requireThat, unprintable, unseen } from './archive.js'
 import { readable } from './wikitext.js'
 
 export const limit = 4 * 1024 * 1024
@@ -147,39 +147,64 @@ export function web(raw, get = getJson) {
   }
 }
 
-// Accept the address of an article in place of its title.
-function articleTitle(input) {
-  const [, path] = /^(?:https?:\/\/)?en\.(?:m\.)?wikipedia\.org\/wiki\/([^?#]+)/i.exec(input) ?? []
-  requireThat(path || !/^https?:/i.test(input), 'Supply one English Wikipedia article title or link')
+const usage =
+  'Supply one English Wikipedia article title or link, or the link of an article in another language'
+
+// A title means English Wikipedia. The address of an article names it, too, in any language.
+// Chinese and Serbian articles have addresses for each script, such as /zh-tw/ in place of /wiki/.
+function article(input) {
+  const [, language = 'en', path] =
+    /^(?:https?:\/\/)?(?!www\.)([a-z-]{2,12})\.(?:m\.)?wikipedia\.org\/(?:wiki|zh|[a-z]{2,3}-[a-z]+)\/([^?#]+)/i.exec(
+      input,
+    ) ?? []
+  requireThat(path || !/^https?:/i.test(input), usage)
   try {
-    return path ? decodeURIComponent(path).replaceAll('_', ' ') : input
+    const title = path ? decodeURIComponent(path).replaceAll('_', ' ') : input
+    return { title: title.replace(unseen, ''), language: language.toLowerCase() }
   } catch {
-    throw new Error('Supply one English Wikipedia article title or link')
+    throw new Error(usage)
   }
 }
 
+// What a wiki calls its pictures (6), its categories (14) and the options of a picture, as in
+// [[Datei:Pluto.jpg|mini|links]].
+export function words(language, { namespaces, namespacealiases, magicwords } = {}) {
+  const names = (id) => [
+    namespaces?.[id]?.name,
+    ...(namespacealiases ?? []).filter((alias) => alias.id === id).map(({ alias }) => alias),
+  ]
+  const options = (magicwords ?? [])
+    .filter(({ name }) => /^img_/.test(name))
+    .flatMap(({ aliases }) => aliases)
+  const text = (list) => list.filter((word) => typeof word === 'string' && word)
+  return { language, pictures: text(names(6)), categories: text(names(14)), options: text(options) }
+}
+
 export function wiki(input, get = getJson) {
-  const source = typeof input === 'string' ? articleTitle(input.trim()) : input
+  const { title, language } = typeof input === 'string' ? article(input.trim()) : {}
   requireThat(
-    typeof source === 'string' &&
-      source.trim() &&
-      source.length <= 255 &&
-      !/[\p{C}|#]/u.test(source),
-    'Supply one English Wikipedia article title or link',
+    title?.trim() && title.length <= 255 && !/[|#]/.test(title) && !unprintable.test(title),
+    usage,
   )
+  const english = language === 'en'
+  const site = language + '.wikipedia.org'
+  const address = (name) =>
+    'https://' + site + '/wiki/' + encodeURI(name.replaceAll(' ', '_')).replaceAll('?', '%3F')
+  const hint = (name) => 'Try ' + (english ? 'that title.' : address(name))
   let pageId
   return {
-    source,
+    source: english ? title : address(title),
     async lookup(cutoff) {
-      const url = new URL('https://en.wikipedia.org/w/api.php')
+      const url = new URL('https://' + site + '/w/api.php')
       url.search = new URLSearchParams({
         action: 'query',
         prop: 'revisions|info',
-        titles: source,
+        titles: title,
         rvstart: cutoff,
         rvlimit: 1,
         rvprop: 'ids|timestamp|content',
         rvslots: 'main',
+        ...(!english && { meta: 'siteinfo', siprop: 'namespaces|namespacealiases|magicwords' }),
         formatversion: 2,
         format: 'json',
       })
@@ -194,7 +219,10 @@ export function wiki(input, get = getJson) {
       )
       const page = pages[0]
       requireThat(page?.ns === 0 && !page.invalid, 'Expected a main namespace article')
-      if (page.missing) return { note: 'English Wikipedia has no article with this title now.' }
+      if (page.missing)
+        return {
+          note: (english ? 'English Wikipedia' : site) + ' has no article with this title now.',
+        }
       requireThat(
         Number.isSafeInteger(page.pageid) &&
           page.pageid > 0 &&
@@ -206,7 +234,7 @@ export function wiki(input, get = getJson) {
         if (!page.redirect) return
         url.search = new URLSearchParams({
           action: 'query',
-          titles: source,
+          titles: title,
           redirects: 1,
           formatversion: 2,
           format: 'json',
@@ -216,7 +244,7 @@ export function wiki(input, get = getJson) {
           typeof target === 'string' && !/\p{C}/u.test(target),
           'Wikipedia API could not resolve a redirect',
         )
-        return { note: `This title now redirects to "${target}". Try that title.` }
+        return { note: `This title now redirects to "${target}". ${hint(target)}` }
       }
       const rev = page.revisions?.[0]
       const main = rev?.slots?.main
@@ -227,15 +255,19 @@ export function wiki(input, get = getJson) {
           typeof main.content === 'string',
         'Revision content unavailable',
       )
-      const target = main.content.match(/^\s*#redirect\s*:?\s*\[\[([^[\]|#\n]{1,255})/i)?.[1].trim()
+      // Other languages have words of their own for #REDIRECT.
+      const word = english ? 'redirect' : '[^\\s[\\]]+'
+      const target = main.content
+        .match(new RegExp(`^\\s*#${word}\\s*(?::\\s*)?\\[\\[([^[\\]|#\\n]{1,255})`, 'i'))?.[1]
+        .trim()
       return {
         at: instant(rev.timestamp),
-        note: target && `This revision is only a redirect to "${target}". Try that title.`,
+        note: target && `This revision is only a redirect to "${target}". ${hint(target)}`,
         text: main.content,
-        view: readable(main.content),
+        view: readable(main.content, english ? undefined : words(language, data.query), cutoff),
         pageId,
         revision: rev.revid,
-        citation: 'https://en.wikipedia.org/w/index.php?oldid=' + rev.revid,
+        citation: 'https://' + site + '/w/index.php?oldid=' + rev.revid,
       }
     },
   }

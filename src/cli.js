@@ -2,14 +2,14 @@
 import './proxy.js'
 import { readFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { instant, localArchive, requireThat, research } from './archive.js'
+import { instant, localArchive, requireThat, research, unprintable, unseen } from './archive.js'
 import { limit, web, wiki } from './providers.js'
 
 const help = `Internet Time Machine 1.2.0
 
   internet-time-machine demo [--json]
   internet-time-machine web URL --as-of DATE [options]
-  internet-time-machine wiki TITLE --as-of DATE [options]
+  internet-time-machine wiki TITLE|URL --as-of DATE [options]
   internet-time-machine file PATH --as-of DATE [options]
 
   --compare DATE    Add a later cutoff
@@ -20,7 +20,8 @@ const help = `Internet Time Machine 1.2.0
   --version         Print the version
 
 Dates end at 23:59:59 UTC. For an exact second use YYYY-MM-DDTHH:mm:ssZ.
-web queries the Wayback index. wiki reads English Wikipedia and takes a title or an address.
+web queries the Wayback index. wiki takes the title of an English Wikipedia article, or the
+address of an article in any language, such as https://de.wikipedia.org/wiki/Pluto.
 demo and file run offline. Exit 0 complete, 2 gap or stale, 1 error.`
 
 async function readArchive(path) {
@@ -95,7 +96,7 @@ function render(report) {
 }
 
 function printable(text) {
-  return text.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\p{Cf}]/gu, '�')
+  return text.replace(/(?![\n\u200C\u200D])[\p{Cc}\p{Cf}]/gu, '�')
 }
 
 const args = process.argv.slice(2)
@@ -146,9 +147,10 @@ async function run() {
       cutoffs.push(instant(flags.get('--compare'), true))
       requireThat(cutoffs[1] > cutoffs[0], '--compare must follow --as-of')
     }
-    const find = flags.get('--find')
+    const find = flags.get('--find')?.replace(unseen, '')
     requireThat(
-      !find || (mode !== 'web' && find.length <= 200 && !/[\p{C}]/u.test(find)),
+      find === undefined ||
+        (mode !== 'web' && find.trim() && find.length <= 200 && !unprintable.test(find)),
       '--find requires wiki or file and up to 200 printable characters',
     )
     const full = flags.has('--full') || undefined
