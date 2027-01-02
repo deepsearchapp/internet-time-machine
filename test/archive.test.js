@@ -579,6 +579,13 @@ test('templates read as they did at that time, or stay', async () => {
       ['2026', 'Гора англ. Everest, пол. Czomolungma.'],
     ],
     ['ko', '{{llang|tr|Ağrı}}', ['2022', '{{llang|tr|Ağrı}}'], ['2023', '튀르키예어: Ağrı']],
+    [
+      'tr',
+      '{{lang|ja|日本}}, {{dil|ja|日本|dil_adı=e}}',
+      ['2018', '日本, {{dil|ja|日本|dil_adı=e}}'],
+      ['2019-07-01', '日本, Japonca: 日本'],
+      ['2020', 'Japonca: 日本, Japonca: 日本'],
+    ],
     ['pl', 'To {{fakt|stoi}}.{{fakt}}', ['2009', 'To {{fakt|stoi}}.'], ['2012', 'To stoi.']],
     [
       'pt',
@@ -607,10 +614,11 @@ test('templates read as they did at that time, or stay', async () => {
       ['2020', 'Le 1er mai, 2,5 km, 2,5 et 5 tonnes.'],
     ],
   ])
-    for (const [year, text] of times) {
+    for (const [time, text] of times) {
       const address = `https://${language}.wikipedia.org/wiki/A`
-      const o = await foreign(address, line, { full: true }, year + '-04-01T00:00:00Z')
-      assert.equal(o.lines[0].excerpt, text, year)
+      const day = (time + '-04-01').slice(0, 10)
+      const o = await foreign(address, line, { full: true }, day + 'T00:00:00Z')
+      assert.equal(o.lines[0].excerpt, text, day)
     }
 })
 test('a doubt about a statement does not remove the statement', async () => {
@@ -664,6 +672,12 @@ test('a word in another language has the name of the language where readers saw 
       'Everest, englisch bicycle ‚Zweirad‘, {{EnS|a|neu=b}}',
     ],
     ['simple', '{{lang-de|Pluto}}', 'German: Pluto'],
+    ['tr', '{{dil|ja|日本}}, {{dil|ja|日本|dil_adı=hayır}}', 'Japonca: 日本, 日本'],
+    [
+      'ca',
+      'Del {{lang|la|Nilus}}, {{lang|grc|Νεῖλος|tr=Neilos}}',
+      'Del Nilus, {{lang|grc|Νεῖλος|tr=Neilos}}',
+    ],
   ]) {
     const o = await foreign(`https://${language}.wikipedia.org/wiki/A`, line, { full: true })
     assert.equal(o.lines[0].excerpt, text)
@@ -675,8 +689,20 @@ test('a template shows the value that readers saw', async () => {
     ['{{smaller|80%|one}} {{small|a=b}}', '{{smaller|80%|one}} {{small|a=b}}'],
     ['{{lang|la|2=Roma}} {{nowrap|{{convert|5|km|abbr=on}}}}', 'Roma {{convert|5|km|abbr=on}}'],
     ['{{lang|la|Roma|x}} {{lang|Roma}}', '{{lang|la|Roma|x}} {{lang|Roma}}'],
+    ['{{lang|ine-x-proto|ped}} {{lang|ine-x-proto|*ped}}', '{{lang|ine-x-proto|ped}} *ped'],
   ])
     assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
+})
+test('a character can be written as a name or a number', async () => {
+  const names =
+    'Caf&eacute; &Eacute;cole &amp; &alpha; &Omega; 5 m&sup2; &rarr; &bull; &apos;&#8212;&#x41;'
+  assert.equal(
+    (await article(names, undefined, true)).lines[0].excerpt,
+    "Café École & α Ω 5 m² → • '—A",
+  )
+  const text = 'A&unknown; &constructor; 1999&#150;2001'
+  assert.equal((await article(text, undefined, true)).lines[0].excerpt, text)
+  assert.equal((await article('A &#xE000;B&#xD800; C', undefined, true)).lines[0].excerpt, 'A B C')
 })
 test('a picture shows its caption, not its options', async () => {
   for (const [line, text] of [

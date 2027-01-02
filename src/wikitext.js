@@ -1,5 +1,5 @@
 import { unseen } from './archive.js'
-import { local } from './languages.js'
+import { harmless, local } from './languages.js'
 
 // Wikitext about as its readers saw it, with one entry per line. A template that needs Wikipedia
 // to work out its result stays as it is, so nothing disappears without a trace.
@@ -29,25 +29,50 @@ const signs = {
   "'s": hide("'") + 's',
   co2: 'CO2',
 }
-const entities = {
-  nbsp: ' ',
-  thinsp: ' ',
-  ndash: '–',
-  mdash: '—',
-  minus: '−',
-  times: '×',
-  deg: '°',
-  hellip: '…',
-  quot: '"',
-  lt: '<',
-  gt: '>',
-  amp: '&',
-  shy: '',
-  lrm: '',
-  rlm: '',
-  zwj: '\u200D',
-  zwnj: '\u200C',
-}
+// The characters with a name in HTML 4, such as &eacute; in old articles. The first two lists follow
+// the numbers of the characters from U+00A0 and U+03B1 on.
+const latin =
+  'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn ' +
+  'sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave ' +
+  'Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ' +
+  'ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN ' +
+  'szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute ' +
+  'icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml ' +
+  'yacute thorn yuml'
+const greek =
+  'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigmaf ' +
+  'sigma tau upsilon phi chi psi omega'
+const others =
+  'OElig Œ oelig œ Scaron Š scaron š Yuml Ÿ fnof ƒ circ ˆ tilde ˜ ndash – mdash — lsquo ‘ rsquo ’ ' +
+  'sbquo ‚ ldquo “ rdquo ” bdquo „ dagger † Dagger ‡ bull • hellip … permil ‰ prime ′ Prime ″ ' +
+  'lsaquo ‹ rsaquo › oline ‾ frasl ⁄ euro € image ℑ weierp ℘ real ℜ trade ™ alefsym ℵ larr ← ' +
+  'uarr ↑ rarr → darr ↓ harr ↔ crarr ↵ lArr ⇐ uArr ⇑ rArr ⇒ dArr ⇓ hArr ⇔ forall ∀ part ∂ exist ∃ ' +
+  'empty ∅ nabla ∇ isin ∈ notin ∉ ni ∋ prod ∏ sum ∑ minus − lowast ∗ radic √ prop ∝ infin ∞ ang ∠ ' +
+  'and ∧ or ∨ cap ∩ cup ∪ int ∫ there4 ∴ sim ∼ cong ≅ asymp ≈ ne ≠ equiv ≡ le ≤ ge ≥ sub ⊂ sup ⊃ ' +
+  'nsub ⊄ sube ⊆ supe ⊇ oplus ⊕ otimes ⊗ perp ⊥ sdot ⋅ lceil ⌈ rceil ⌉ lfloor ⌊ rfloor ⌋ lang ⟨ ' +
+  'rang ⟩ loz ◊ spades ♠ clubs ♣ hearts ♥ diams ♦ thetasym ϑ upsih ϒ piv ϖ'
+const entities = new Map([
+  ['quot', '"'],
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['apos', "'"],
+  ['ensp', ' '],
+  ['emsp', ' '],
+  ['thinsp', ' '],
+  ['zwnj', '\u200C'],
+  ['zwj', '\u200D'],
+  ['lrm', ''],
+  ['rlm', ''],
+])
+const capitals = greek.replace('sigmaf', '').replace(/\b[a-z]/g, (sign) => sign.toUpperCase())
+for (const [first, names] of [
+  [0xa0, latin],
+  [0x391, capitals],
+  [0x3b1, greek],
+])
+  names.split(' ').forEach((name, i) => entities.set(name, String.fromCharCode(first + i)))
+for (const [, name, sign] of others.matchAll(/(\w+) (\W)/g)) entities.set(name, sign)
 
 // The words in English articles. Other wikis have more of them, and accept these too.
 const english = {
@@ -109,7 +134,11 @@ function shownBy(name, rest, language, at) {
   if (footnotes.test(name)) return ''
   if (doubts.test(name)) return 'text' in named || (values.length && !english) ? undefined : ''
   if (/^as ?of$/.test(name) && values.length && english) return asOf(values, named)
-  if (name === 'lang' && values.length === 2) return all[1]
+  if (name === 'lang' && values.length === 2) {
+    // Some wikis show a named value as well, and some add an asterisk to a reconstructed word.
+    const known = Object.keys(named).every((key) => harmless.test(key))
+    return known && (values[1][0] === '*' || !/-x-/.test(values[0])) ? all[1] : undefined
+  }
   if (/^translit(?:eration)?$|^transl$/.test(name) && values.length > 1) return all.at(-1)
   if (name === 'linktext') return values.join('')
   // In some languages {{smaller|80%|text}} gives a size first.
@@ -237,11 +266,18 @@ export function readable(wikitext, words = {}, at = '9999') {
     .replaceAll('\uE005', '')
     .replace(/<br[^<>\n]*>/gi, ' ')
     .replace(tag, '')
-    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (all, decimal, hex, name) => {
-      if (name) return entities[name.toLowerCase()] ?? all
-      const code = decimal ? Number(decimal) : parseInt(hex, 16)
-      return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '
-    })
+    .replace(
+      /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z][a-z\d]{1,8}));/gi,
+      (all, decimal, hex, name) => {
+        if (name) return entities.get(name) ?? all
+        const code = decimal ? Number(decimal) : parseInt(hex, 16)
+        // Wikipedia shows the numbers of control codes as text.
+        if (code > 126 && code < 160) return all
+        // Halves of characters and those that stand for markup in here show nothing.
+        const visible = code > 31 && (code < 0xd800 || (code > 0xe17f && code <= 0x10ffff))
+        return visible ? String.fromCodePoint(code) : ' '
+      },
+    )
     .replace(unseen, '')
     .replace(/[^\S\n]+/g, ' ')
   let depth = 0

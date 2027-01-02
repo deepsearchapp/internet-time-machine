@@ -44,7 +44,7 @@ const doubts = (days) => {
 // Many templates name the language of a word, as in "англ. Mount Everest" for
 // {{lang-en|Mount Everest}} or "영어: Mount Everest" for {{llang|en|Mount Everest}}.
 const codes = 'en fr de es it la grc el ru ja zh ar pt tr nl pl uk'.split(' ')
-const harmless = /^(?:links?|i|italics?|cat|nocat|rtl|size|script|dil_adı)$/
+export const harmless = /^(?:links?|i|italics?|cat|nocat|rtl|size|script)$/
 const space = (name, text) => name + ' ' + text
 const colon = (name, text) => name + ': ' + text
 function word(name, shape, alone) {
@@ -71,6 +71,24 @@ function foreign(templates, shape, names, { alone, days = {} } = {}) {
         Object.hasOwn(words, code) ? words[code](rest, named, all, at) : undefined
   return table
 }
+
+// Turkish {{dil|ja|日本}} is "Japonca: 日本" since December 2019, unless it says |dil_adı=hayır.
+// Before, the name of the language took |dil_adı=e.
+const turkish = foreign(
+  'dil',
+  colon,
+  'İngilizce|Fransızca|Almanca|İspanyolca|İtalyanca|Latince|Grekçe|Yunanca|Rusça|Japonca|Çince|Arapça|Portekizce|Türkçe|Felemenkçe|Lehçe|Ukraynaca',
+  { days: { all: '2019-05-09', grc: '2019-06-11', el: '2021-07-26' } },
+).dil
+const alone = plain(([, text, ...more]) => (more.length ? undefined : text))
+const byOption = new Map([
+  [undefined, until('2019-12-03', alone, since('2019-12-17', turkish))],
+  ['hayır', since('2019-12-17', alone)],
+  ['h', since('2024-05-25', alone)],
+  ['yok', since('2024-05-25', alone)],
+])
+const dil = (values, { dil_adı, ...others }, all, at) =>
+  (byOption.get(dil_adı) ?? turkish)(values, others, all, at)
 
 // Three digits stand together, as in 12 600.
 const thousands = (whole, least = 4, sign = ' ') =>
@@ -705,12 +723,9 @@ export const local = {
     vem: gone,
   },
   tr: {
-    ...foreign(
-      'langx lang dil',
-      colon,
-      'İngilizce|Fransızca|Almanca|İspanyolca|İtalyanca|Latince|Grekçe|Yunanca|Rusça|Japonca|Çince|Arapça|Portekizce|Türkçe|Felemenkçe|Lehçe|Ukraynaca',
-      { days: { all: '2019-05-09', grc: '2019-06-11', el: '2021-07-26' } },
-    ),
+    dil,
+    lang: dil,
+    langx: dil,
     "'s": kept,
     'diller arası bağlantı': since('2020-04-08', first),
     'kaynak belirt': gone,
