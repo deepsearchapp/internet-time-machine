@@ -44,13 +44,17 @@ const doubts = (days) => {
 // Many templates name the language of a word, as in "англ. Mount Everest" for
 // {{lang-en|Mount Everest}} or "영어: Mount Everest" for {{llang|en|Mount Everest}}.
 const codes = 'en fr de es it la grc el ru ja zh ar pt tr nl pl uk'.split(' ')
-export const harmless = /^(?:links?|i|italics?|cat|nocat|rtl|size|script)$/
+// Named values that do not change the words, such as |links=no, or that are empty.
+export const harmless = (named) =>
+  Object.entries(named).every(
+    ([name, value]) => !value || /^(?:links?|i|italics?|cat|nocat|rtl|size|script)$/.test(name),
+  )
 const space = (name, text) => name + ' ' + text
 const colon = (name, text) => name + ': ' + text
 function word(name, shape, alone) {
   return ([text, ...more], named, _all, at) => {
     const { de, ...others } = named
-    if (more.length || !Object.keys(others).every((key) => harmless.test(key))) return
+    if (more.length || !harmless(others)) return
     if (!text) return alone && !de ? name : undefined
     // German articles add a translation, as in englisch bicycle ‚Zweirad‘.
     return shape(name, text, at) + (de ? ` ‚${de}‘` : '')

@@ -134,11 +134,9 @@ function shownBy(name, rest, language, at) {
   if (footnotes.test(name)) return ''
   if (doubts.test(name)) return 'text' in named || (values.length && !english) ? undefined : ''
   if (/^as ?of$/.test(name) && values.length && english) return asOf(values, named)
-  if (name === 'lang' && values.length === 2) {
-    // Some wikis show a named value as well, and some add an asterisk to a reconstructed word.
-    const known = Object.keys(named).every((key) => harmless.test(key))
-    return known && (values[1][0] === '*' || !/-x-/.test(values[0])) ? all[1] : undefined
-  }
+  // Some wikis show a named value as well, and some add an asterisk to a reconstructed word.
+  if (name === 'lang' && values.length === 2 && harmless(named))
+    return values[1][0] === '*' || !/-x-/.test(values[0]) ? all[1] : undefined
   if (/^translit(?:eration)?$|^transl$/.test(name) && values.length > 1) return all.at(-1)
   if (name === 'linktext') return values.join('')
   // In some languages {{smaller|80%|text}} gives a size first.

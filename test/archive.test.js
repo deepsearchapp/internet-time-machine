@@ -682,7 +682,7 @@ test('a word in another language has the name of the language where readers saw 
     ['tr', '{{dil|ja|日本}}, {{dil|ja|日本|dil_adı=hayır}}', 'Japonca: 日本, 日本'],
     [
       'ca',
-      'Del {{lang|la|Nilus}}, {{lang|grc|Νεῖλος|tr=Neilos}}',
+      'Del {{lang|la|Nilus|tr=}}, {{lang|grc|Νεῖλος|tr=Neilos}}',
       'Del Nilus, {{lang|grc|Νεῖλος|tr=Neilos}}',
     ],
   ]) {
