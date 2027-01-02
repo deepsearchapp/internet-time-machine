@@ -255,7 +255,7 @@ export function wiki(input, get = getJson) {
           typeof main.content === 'string',
         'Revision content unavailable',
       )
-      // Readers saw this version until the next edit. Without that date, the lookup still holds.
+      // This version stayed the newest until the next edit. Without that date, the lookup still holds.
       const from = new Date(Date.parse(cutoff) + 1000).toISOString().replace('.000', '')
       url.search = new URLSearchParams({
         action: 'query',
@@ -269,7 +269,8 @@ export function wiki(input, get = getJson) {
         format: 'json',
       })
       const later = (await get(url).catch(() => {}))?.query?.pages?.[0]
-      const nextEdit = later?.pageid === pageId ? (later.revisions?.[0]?.timestamp ?? null) : undefined
+      const nextEdit =
+        later?.pageid === pageId ? (later.revisions?.[0]?.timestamp ?? null) : undefined
       // Other languages have words of their own for #REDIRECT.
       const word = english ? 'redirect' : '[^\\s[\\]]+'
       const target = main.content

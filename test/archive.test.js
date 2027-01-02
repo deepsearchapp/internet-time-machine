@@ -288,7 +288,11 @@ test('a revision comes with the time of the next edit', async () => {
   assert.equal(await nextEdit(() => pages({ revisions: [{ timestamp: later }] })), later)
   assert.equal(await nextEdit(() => pages({})), null)
   // Without an answer to this second request, the revision is found all the same.
-  for (const answer of [() => Promise.reject(Error('503')), () => ({}), () => pages({ revisions: [rev] })])
+  for (const answer of [
+    () => Promise.reject(Error('503')),
+    () => ({}),
+    () => pages({ revisions: [rev] }),
+  ])
     assert.equal(await nextEdit(answer), undefined)
 })
 const article = async (content, find, full) => {
