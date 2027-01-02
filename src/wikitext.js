@@ -5,7 +5,7 @@ import { harmless, local } from './languages.js'
 // to work out its result stays as it is, so nothing disappears without a trace.
 // Notes whose text stands elsewhere, and settings of the page.
 const footnotes =
-  /^(?:sfnm?p?|efn|efn-..|refn|refnest|notetag|#tag:ref|r|rp|anchor|clear|short description|toc(?:[ -].*|left|right|limit)?|pp-.*|use .* dates|use .* english)$/
+  /^(?:sfnm?p?|efn|efn-..|refn|refnest|notetag|#tag:ref|r|rp|anchors?|anker|clear|short description|toc(?:[ -].*|left|right|limit)?|pp-.*|use .* dates|use .* english)$/
 // Doubts about a statement. In many languages they contain it, as in {{cn|Nacque nel 1889.}}.
 const doubts =
   /^(?:cn|fact|when|who|where|which|why|vague|or|by whom|according to whom|specify|quantify|clarify|dubious|citation needed.*|better source needed|full citation needed|page needed|failed verification|verify source|disputed inline|pov statement|update inline|update after|dead link|pp)$/
@@ -139,6 +139,7 @@ function shownBy(name, rest, language, at) {
     return values[1][0] === '*' || !/-x-/.test(values[0]) ? all[1] : undefined
   if (/^translit(?:eration)?$|^transl$/.test(name) && values.length > 1) return all.at(-1)
   if (name === 'linktext') return values.join('')
+  if (/^(?:visible ?anchors?|vanchor|visanc|vanc)$/.test(name)) return named.text || values[0]
   // In some languages {{smaller|80%|text}} gives a size first.
   if (wrappers.test(name) && !(name === 'smaller' && values.length > 1)) return all[0]
 }
