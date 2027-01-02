@@ -1,4 +1,5 @@
 import { instant, publicUrl, requireThat, unprintable, unseen } from './archive.js'
+import { lastReviewed, reviewing, settings } from './reviews.js'
 import { readable } from './wikitext.js'
 
 export const limit = 4 * 1024 * 1024
@@ -191,13 +192,27 @@ export function wiki(input, get = getJson) {
   const address = (name) =>
     'https://' + site + '/wiki/' + encodeURI(name.replaceAll(' ', '_')).replaceAll('?', '%3F')
   const hint = (name) => 'Try ' + (english ? 'that title.' : address(name))
+  const link = (revision) => 'https://' + site + '/w/index.php?oldid=' + revision
+  const query = async (parameters) => {
+    const url = new URL('https://' + site + '/w/api.php')
+    url.search = new URLSearchParams({
+      action: 'query',
+      ...parameters,
+      formatversion: 2,
+      format: 'json',
+    })
+    const data = await get(url)
+    // Wikipedia reports a failure, such as a database that is busy, with HTTP 200.
+    const { code, info } = data?.error ?? {}
+    requireThat(!code, `Wikipedia could not answer: ${String(info ?? code).slice(0, 200)}`)
+    requireThat(data?.query && !data.error && !data.warnings, 'Unexpected Wikipedia response')
+    return data.query
+  }
   let pageId
   return {
     source: english ? title : address(title),
     async lookup(cutoff) {
-      const url = new URL('https://' + site + '/w/api.php')
-      url.search = new URLSearchParams({
-        action: 'query',
+      const data = await query({
         prop: 'revisions|info',
         titles: title,
         rvstart: cutoff,
@@ -205,19 +220,12 @@ export function wiki(input, get = getJson) {
         rvprop: 'ids|timestamp|content',
         rvslots: 'main',
         ...(!english && { meta: 'siteinfo', siprop: 'namespaces|namespacealiases|magicwords' }),
-        formatversion: 2,
-        format: 'json',
       })
-      const data = await get(url)
-      // Wikipedia reports a failure, such as a database that is busy, with HTTP 200.
-      const { code, info } = data?.error ?? {}
-      requireThat(!code, `Wikipedia could not answer: ${String(info ?? code).slice(0, 200)}`)
-      const pages = data?.query?.pages
       requireThat(
-        !data?.error && !data?.warnings && Array.isArray(pages) && pages.length === 1,
+        Array.isArray(data.pages) && data.pages.length === 1,
         'Wikipedia API could not resolve a single article',
       )
-      const page = pages[0]
+      const page = data.pages[0]
       requireThat(page?.ns === 0 && !page.invalid, 'Expected a main namespace article')
       if (page.missing)
         return {
@@ -232,21 +240,50 @@ export function wiki(input, get = getJson) {
       pageId = page.pageid
       if (page.revisions === undefined || page.revisions?.length === 0) {
         if (!page.redirect) return
-        url.search = new URLSearchParams({
-          action: 'query',
-          titles: title,
-          redirects: 1,
-          formatversion: 2,
-          format: 'json',
-        })
-        const target = (await get(url))?.query?.redirects?.at(-1)?.to
+        const target = (await query({ titles: title, redirects: 1 })).redirects?.at(-1)?.to
         requireThat(
           typeof target === 'string' && !/\p{C}/u.test(target),
           'Wikipedia API could not resolve a redirect',
         )
         return { note: `This title now redirects to "${target}". ${hint(target)}` }
       }
-      const rev = page.revisions?.[0]
+      // This version stayed the newest until the next edit. Without that date, the lookup still holds.
+      const newest = page.revisions?.[0]
+      const from = new Date(Date.parse(cutoff) + 1000).toISOString().replace('.000', '')
+      const more = await query({
+        prop: 'revisions',
+        titles: title,
+        rvstart: from,
+        rvdir: 'newer',
+        rvlimit: 1,
+        rvprop: 'timestamp',
+        ...(reviewing(language) && settings(title)),
+      }).catch(() => ({}))
+      const later = more.pages?.[0]
+      const nextEdit =
+        later?.pageid === pageId ? (later.revisions?.[0]?.timestamp ?? null) : undefined
+      let rev = newest
+      const notes = []
+      if (reviewing(language))
+        try {
+          const last = await lastReviewed(query, language, title, more.logevents, cutoff)
+          if (last && last !== newest.revid) {
+            const { pages } = await query({
+              prop: 'revisions',
+              revids: last,
+              rvprop: 'ids|timestamp|content',
+              rvslots: 'main',
+            })
+            rev = pages[0].revisions[0]
+            notes.push(
+              `Readers without an account saw this version, the last one reviewed by then. The newest one, from ${newest.timestamp}, was still waiting for review: ${link(newest.revid)}`,
+            )
+          }
+        } catch {
+          notes.push(
+            'It is not clear whether readers saw this version or an older one that had been reviewed.',
+          )
+        }
       const main = rev?.slots?.main
       requireThat(
         Number.isSafeInteger(rev?.revid) &&
@@ -255,36 +292,21 @@ export function wiki(input, get = getJson) {
           typeof main.content === 'string',
         'Revision content unavailable',
       )
-      // This version stayed the newest until the next edit. Without that date, the lookup still holds.
-      const from = new Date(Date.parse(cutoff) + 1000).toISOString().replace('.000', '')
-      url.search = new URLSearchParams({
-        action: 'query',
-        prop: 'revisions',
-        titles: title,
-        rvstart: from,
-        rvdir: 'newer',
-        rvlimit: 1,
-        rvprop: 'timestamp',
-        formatversion: 2,
-        format: 'json',
-      })
-      const later = (await get(url).catch(() => {}))?.query?.pages?.[0]
-      const nextEdit =
-        later?.pageid === pageId ? (later.revisions?.[0]?.timestamp ?? null) : undefined
       // Other languages have words of their own for #REDIRECT.
       const word = english ? 'redirect' : '[^\\s[\\]]+'
       const target = main.content
         .match(new RegExp(`^\\s*#${word}\\s*(?::\\s*)?\\[\\[([^[\\]|#\\n]{1,255})`, 'i'))?.[1]
         .trim()
+      if (target) notes.push(`This revision is only a redirect to "${target}". ${hint(target)}`)
       return {
         at: instant(rev.timestamp),
         nextEdit: nextEdit === null || nextEdit > cutoff ? nextEdit : undefined,
-        note: target && `This revision is only a redirect to "${target}". ${hint(target)}`,
+        note: notes.join(' ') || undefined,
         text: main.content,
-        view: readable(main.content, english ? undefined : words(language, data.query), cutoff),
+        view: readable(main.content, english ? undefined : words(language, data), cutoff),
         pageId,
         revision: rev.revid,
-        citation: 'https://' + site + '/w/index.php?oldid=' + rev.revid,
+        citation: link(rev.revid),
       }
     },
   }
