@@ -143,7 +143,9 @@ function date(values, named, _all, at) {
   const [, day, name, year] = /^(?:(\d\d?)(?:er)? )?(\p{L}+)(?: (\d{3,4}))?$/u.exec(text) ?? []
   const month = name?.toLowerCase()
   const most = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mois.indexOf(month)]
-  if (!most || day < 1 || day > most || at < (day > 1 ? '2006-01-31' : '2007-01-04')) return
+  // At first, a date in one value as in {{Date|1 janvier 1922}} did not work.
+  const start = values.length < 2 ? '2015-04-23' : day > 1 ? '2006-01-31' : '2007-01-04'
+  if (!most || day < 1 || day > most || at < start) return
   // Without a day, {{Date|Mai 1989}} keeps its capital letter.
   const shown = day ? month : name[0] + month.slice(1)
   return [day && (Number(day) === 1 ? '1er' : Number(day)), shown, year].filter(Boolean).join(' ')

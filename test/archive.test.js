@@ -614,6 +614,12 @@ test('templates read as they did at that time, or stay', async () => {
       ['2010', 'Le {{1er|mai}}, 2,5 km, {{unité|2.5|et=5|tonnes}}.'],
       ['2020', 'Le 1er mai, 2,5 km, 2,5 et 5 tonnes.'],
     ],
+    [
+      'fr',
+      'Le {{date|2|mai|1989}} et {{date|mai 1989}}.',
+      ['2014', 'Le 2 mai 1989 et {{date|mai 1989}}.'],
+      ['2016', 'Le 2 mai 1989 et mai 1989.'],
+    ],
   ])
     for (const [time, text] of times) {
       const address = `https://${language}.wikipedia.org/wiki/A`
