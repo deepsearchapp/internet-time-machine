@@ -275,6 +275,22 @@ test('Wikipedia pins the revision and keeps search terms local', async () => {
   assert.equal(o.citation, 'https://en.wikipedia.org/w/index.php?oldid=11')
   assert.equal(o.lines[0].excerpt, 'sample')
 })
+test('a revision comes with the time of the next edit', async () => {
+  const nextEdit = async (answer) => {
+    const a = wiki('A', async (url) => {
+      if (!url.searchParams.has('rvdir')) return pages({ revisions: [rev] })
+      assert.equal(url.searchParams.get('rvstart'), '2024-06-02T00:00:00Z')
+      assert.equal(url.searchParams.get('rvdir'), 'newer')
+      return answer()
+    })
+    return (await a.lookup(cutoff)).nextEdit
+  }
+  assert.equal(await nextEdit(() => pages({ revisions: [{ timestamp: later }] })), later)
+  assert.equal(await nextEdit(() => pages({})), null)
+  // Without an answer to this second request, the revision is found all the same.
+  for (const answer of [() => Promise.reject(Error('503')), () => ({}), () => pages({ revisions: [rev] })])
+    assert.equal(await nextEdit(answer), undefined)
+})
 const article = async (content, find, full) => {
   const old = { ...rev, slots: { main: { content, contentmodel: 'wikitext' } } }
   const a = wiki('A', async () => pages({ revisions: [old] }))
