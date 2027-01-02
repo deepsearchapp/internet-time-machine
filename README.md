@@ -11,7 +11,7 @@ Built by [DeepSearch](https://deepsearch.app). MIT. Node.js 22 or later. No depe
 ## Try the offline demo
 
 ```sh
-git clone --depth 1 --branch v1.2.0 https://github.com/deepsearchapp/internet-time-machine.git
+git clone --depth 1 --branch v1.3.0 https://github.com/deepsearchapp/internet-time-machine.git
 cd internet-time-machine
 node src/cli.js demo
 node src/cli.js demo --json
@@ -21,10 +21,10 @@ To give it to your agent as a skill, run `npx skills add deepsearchapp/internet-
 
 The fictional museum example runs twice, for June 1 and June 4. Line 2 shows $8, then $12. You can cite the May 20 listing in a June 1 report. The actual June 1 price remains unknown.
 
-**Prefer a package?** Download the [release tarball](https://github.com/deepsearchapp/internet-time-machine/releases/download/v1.2.0/deepsearchapp-internet-time-machine-1.2.0.tgz) and SHA256SUMS from the [release](https://github.com/deepsearchapp/internet-time-machine/releases/tag/v1.2.0). Check the digest, then run these commands in an empty directory.
+**Prefer a package?** Download the [release tarball](https://github.com/deepsearchapp/internet-time-machine/releases/download/v1.3.0/deepsearchapp-internet-time-machine-1.3.0.tgz) and SHA256SUMS from the [release](https://github.com/deepsearchapp/internet-time-machine/releases/tag/v1.3.0). Check the digest, then run these commands in an empty directory.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund ./deepsearchapp-internet-time-machine-1.2.0.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./deepsearchapp-internet-time-machine-1.3.0.tgz
 ./node_modules/.bin/internet-time-machine demo
 ```
 
