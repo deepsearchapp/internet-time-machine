@@ -34,6 +34,14 @@ assert.deepEqual(
 )
 console.log('In German', german.observations[1].citation)
 
+const reviewed = await research(wiki('https://de.wikipedia.org/wiki/Wirecard'), {
+  mode: 'wiki',
+  cutoffs: ['2020-06-25T18:11:30Z'],
+})
+assert.equal(reviewed.observations[0].revision, 201301969)
+assert.match(reviewed.observations[0].note, /oldid=201302106$/)
+console.log('Reviewed first', reviewed.observations[0].citation)
+
 const index = await research(web('https://example.org/'), {
   mode: 'web',
   cutoffs: ['2020-01-01T23:59:59Z'],

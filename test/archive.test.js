@@ -258,7 +258,7 @@ test('a gap says when the index has only redirects', async () => {
   assert.equal(at, undefined)
   assert.match(note, /only redirects and errors.* 301 from 2024-05-01T00:00:00Z.*\/web\/20240501000000\/https:\/\/example.org\/$/)
 })
-const pages = (page) => ({ query: { pages: [{ ns: 0, pageid: 12, ...page }] } })
+const pages = (page) => ({ query: { pages: [{ ns: 0, pageid: 12, ...page }], logevents: [] } })
 const rev = {
   revid: 11,
   timestamp: cutoff,
@@ -294,6 +294,111 @@ test('a revision comes with the time of the next edit', async () => {
     () => pages({ revisions: [rev] }),
   ])
     assert.equal(await nextEdit(answer), undefined)
+})
+// An article with a version from 10:00 that was reviewed at once and one from 12:00 that was
+// reviewed at 15:00. Gives the number of the version that readers without an account saw.
+const seen = async (language, day, hour, { settings = {}, reviews = [], isLost } = {}) => {
+  const at = (time) => `${day}T${time}:00:00Z`
+  const versions = [
+    { ...rev, revid: 2, timestamp: at(12), flagged: isLost ? undefined : { timestamp: at(15) } },
+    { ...rev, revid: 1, timestamp: at(10), flagged: { timestamp: at(10) } },
+  ]
+  const a = wiki(`https://${language}.wikipedia.org/wiki/A`, async ({ searchParams }) => {
+    const { revids, rvstart, rvdir, rvlimit, letype, letitle } = Object.fromEntries(searchParams)
+    const answer = pages({
+      revisions: versions
+        .filter(({ revid, timestamp }) =>
+          revids ? revid === +revids : !rvdir && timestamp <= rvstart,
+        )
+        .slice(0, +rvlimit || 1),
+    })
+    answer.query.logevents = letype === 'stable' ? (settings[letitle] ?? []) : reviews
+    return answer
+  })
+  const { revision, note, citation } = await a.lookup(at(hour))
+  assert.ok(citation.endsWith('oldid=' + revision))
+  // The newer version is named.
+  if (revision === 1 && hour >= 12) assert.match(note, /from .*T12:00:00Z, .* review: .*oldid=2$/)
+  else assert.equal(note, undefined)
+  return revision
+}
+test('where versions are reviewed first, readers saw the last reviewed one', async () => {
+  assert.equal(await seen('de', '2020-06-25', 11), 1)
+  assert.equal(await seen('de', '2020-06-25', 13), 1)
+  assert.equal(await seen('de', '2020-06-25', 15), 2)
+  // Hungarian readers saw the newest version from April 2018 to December 2020.
+  assert.equal(await seen('hu', '2018-04-08', 13), 1)
+  assert.equal(await seen('hu', '2019-04-09', 13), 2)
+  assert.equal(await seen('hu', '2020-12-11', 13), 1)
+  for (const language of ['fr', 'en', 'ru']) assert.equal(await seen(language, '2020-06-25', 13), 2)
+
+  // The next entry in the log names a version and the one that had been reviewed until then.
+  for (const [expected, action, params, isLost] of [
+    [1, 'approve', { 0: '2', 1: '1', 2: '20220518120000' }],
+    // Reviewed again or withdrawn. Both change or delete the time of the first review.
+    [2, 'approve-a', [2, 2]],
+    [2, 'unapprove', [2, 1], true],
+    [2, 'approve', [3, 2], true],
+    // After a move, the entry from 15:00 stands under the older title.
+    [1, 'approve', [3, 2]],
+  ])
+    assert.equal(
+      await seen('ar', '2022-05-18', 13, { reviews: [{ action, params }], isLost }),
+      expected,
+    )
+})
+test('single articles can have reviews of their own', async () => {
+  const entry = (timestamp, params, action = 'config') => ({ timestamp, action, params })
+  const on = { override: 1, autoreview: 'autoconfirmed', expiry: 'infinity' }
+  const off = entry('2022-08-20T00:00:00Z', { override: 0, expiry: 'infinity' }, 'reset')
+  const shown = (log, language = 'en', more) =>
+    seen(language, '2022-08-21', 13, { settings: { A: log, ...more } })
+  assert.equal(await shown([entry('2022-08-01T00:00:00Z', on)]), 1)
+  assert.equal(await shown([entry('2022-08-22T00:00:00Z', on)]), 2)
+  assert.equal(await shown([off, entry('2022-08-01T00:00:00Z', on)]), 2)
+  // After a reset the article is like all others.
+  assert.equal(await shown([entry('2022-08-20T00:00:00Z', {}, 'reset')], 'ru'), 2)
+  assert.equal(await shown([off], 'de'), 1)
+  const until = (expiry) => shown([entry('2022-08-01T00:00:00Z', { ...on, expiry })])
+  assert.equal(await until('20220821140000'), 1)
+  assert.equal(await until('20220821130000'), 2)
+  // Older entries have a list of texts, and the oldest nothing.
+  const texts = { 0: 'override=1', 1: 'autoreview=', 2: 'expiry=20220821120000' }
+  assert.equal(await shown([entry('2016-08-01T00:00:00Z', texts)], 'ru'), 2)
+  assert.equal(
+    await shown([entry('2016-08-01T00:00:00Z', { ...texts, 2: 'expiry=infinity' })], 'ru'),
+    1,
+  )
+  assert.equal(await shown([entry('2009-08-01T00:00:00Z', {})], 'ru'), 1)
+  // An article can also be an exception where all others are reviewed first.
+  assert.equal(await shown([entry('2022-08-01T00:00:00Z', { ...on, override: 0 })], 'bs'), 2)
+
+  // A move takes the setting along, but the older entries stay under the older title.
+  const moved = (timestamp) => entry(timestamp, { oldtitle: 'B' }, 'move_stable')
+  const before = {
+    B: [entry('2023-08-01T00:00:00Z', off.params, 'reset'), entry('2022-08-01T00:00:00Z', on)],
+  }
+  assert.equal(await shown([moved('2022-08-02T00:00:00Z')], 'ru', before), 1)
+  assert.equal(await shown([moved('2022-09-02T00:00:00Z')], 'ru', before), 1)
+  assert.equal(
+    await shown([moved('2022-09-02T00:00:00Z')], 'ru', { B: [moved('2022-09-03T00:00:00Z')] }),
+    2,
+  )
+})
+test('without an answer about the reviews, the newest version is given with a note', async () => {
+  // In the third case, the log has an earlier review, but none of the versions does.
+  for (const fails of ['stable', 'review', undefined]) {
+    const a = wiki('https://de.wikipedia.org/wiki/A', async ({ searchParams }) => {
+      const asked = searchParams.get('letype')
+      if (asked && asked === fails) throw Error('503')
+      const answer = pages({ revisions: [rev] })
+      if (asked === 'review' && !searchParams.has('ledir')) answer.query.logevents = [{}]
+      return answer
+    })
+    const { revision, note } = await a.lookup(cutoff)
+    assert.equal(revision, 11)
+    assert.match(note, /not clear whether readers saw this version/)
+  }
 })
 const article = async (content, find, full) => {
   const old = { ...rev, slots: { main: { content, contentmodel: 'wikitext' } } }
