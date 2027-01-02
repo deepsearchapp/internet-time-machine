@@ -557,6 +557,10 @@ test('common templates of other languages read as they did, others stay', async 
     ['es', 'La {{ord|2|ª}} y {{ord}}.', 'La 2ª y {{ord}}.'],
     ['ja', 'A{{Anchor|B|C}}、{{Anchor|D}}。', 'AC、D。'],
     ['de', 'Das {{s|XX}} und {{constructor|x}}.', 'Das {{s|XX}} und {{constructor|x}}.'],
+    ['de', '{{Anker|Nuklein|Kern}}Das Nuklein', 'Das Nuklein'],
+    ['hu', 'A {{vhorgony|a|pont}}{{horgony|b}} és {{vhorgony|kör}}.', 'A pont és kör.'],
+    ['he', '{{עוגן|א}}המילה {{עוגן|ב|הראשונה}}', 'המילה הראשונה'],
+    ['pt', '{{âncora|a}}O {{âncora visível|ponto}}.', 'O ponto.'],
   ]) {
     const o = await foreign(`https://${language}.wikipedia.org/wiki/A`, line, { full: true })
     assert.equal(o.lines[0].excerpt, text)
@@ -607,6 +611,12 @@ test('templates read as they did at that time, or stay', async () => {
       'ru',
       'О {{не переведено|Rope|Верёвка|верёвке|нем.}} и {{не переведено|есть=:en:Ink|надо=Чернила}}.',
       ['2012', 'О верёвке и Чернила.'],
+    ],
+    [
+      'ru',
+      '{{якорь|a}}У {{видимый якорь|остов|остова}} и {{якорь2|b|text=рамы}}.',
+      ['2017', 'У остова и рамы.'],
+      ['2019', 'У остов и рамы.'],
     ],
     [
       'fr',
@@ -697,6 +707,11 @@ test('a template shows the value that readers saw', async () => {
     ['{{lang|la|2=Roma}} {{nowrap|{{convert|5|km|abbr=on}}}}', 'Roma {{convert|5|km|abbr=on}}'],
     ['{{lang|la|Roma|x}} {{lang|Roma}}', '{{lang|la|Roma|x}} {{lang|Roma}}'],
     ['{{lang|ine-x-proto|ped}} {{lang|ine-x-proto|*ped}}', '{{lang|ine-x-proto|ped}} *ped'],
+    // Places that links lead to. Some of them show a text.
+    [
+      "{{anchor|A}}{{Anchors|B|C}}{{anc|D}}The {{vanchor|round|first round}} or {{Visible anchor|E|text=''Series'' A}}.",
+      'The round or Series A.',
+    ],
   ])
     assert.equal((await article(line, undefined, true)).lines[0].excerpt, text)
 })

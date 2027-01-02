@@ -781,3 +781,42 @@ export const local = {
     註釋: gone,
   },
 }
+
+// Places in the text that links can lead to. The first ones show nothing, the others a text, as in
+// {{vanchor|Backstop}}. Names that are the same in all languages are in wikitext.js.
+const shown = ([name], { text }) => text || name
+const anchors = {
+  ar: ['علامة موقع|أنجر|spanid', 'أنجر مرئي'],
+  ca: ['àncora'],
+  cs: ['kotva'],
+  en: ['anc', 'va'],
+  es: ['ancla|anclar', 'anclavis'],
+  fa: ['لنگر|عنوان بخش|پیوند', 'لنگر نمایان|قلاب|anchord'],
+  fr: ['ancre'],
+  he: ['', 'עוגן', ([, text = '']) => text],
+  hu: ['horgony|volt', 'vhorgony', second],
+  id: ['jangkar|àncora', 'va'],
+  it: ['ancora', 'ancora visibile|visibile ancora'],
+  ja: ['アンカー', '見えるアンカー'],
+  ko: ['앵커|닻', '보이는 앵커|va'],
+  pl: ['kotwica'],
+  pt: ['âncora|âncoras', 'âncora visível|ancorav'],
+  ru: [
+    'якорь',
+    'видимый якорь|якорь2|якорь 2|anchor2|visible anchor|visibleanchor|vanchor|va',
+    ([name, form], { text, текст }, _all, at) =>
+      text || текст || (at < '2018-07-30' && form) || name,
+  ],
+  sr: ['сидро|anchor-lat'],
+  sv: ['ankare|omdirigeringsankare'],
+  tr: ['çengel', 'görünür çengel'],
+  uk: ['якір|якорець|якірець|якорь', 'якір2|visible anchor|vanchor', second],
+  vi: ['', 'va'],
+  zh: ['錨點'],
+}
+for (const [language, [hidden, visible = '', show = shown]] of Object.entries(anchors))
+  for (const [names, rule] of [
+    [hidden, gone],
+    [visible, show],
+  ])
+    for (const name of names.split('|').filter(Boolean)) local[language][name] = rule
