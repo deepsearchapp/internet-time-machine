@@ -285,6 +285,10 @@ export function wiki(input, get = getJson) {
           )
         }
       const main = rev?.slots?.main
+      if (main?.texthidden)
+        return {
+          note: `Wikipedia has hidden the text of this version from ${rev.timestamp}: ${link(rev.revid)}`,
+        }
       requireThat(
         Number.isSafeInteger(rev?.revid) &&
           rev.revid > 0 &&
