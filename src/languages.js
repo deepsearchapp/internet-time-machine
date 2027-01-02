@@ -48,12 +48,12 @@ export const harmless = /^(?:links?|i|italics?|cat|nocat|rtl|size|script)$/
 const space = (name, text) => name + ' ' + text
 const colon = (name, text) => name + ': ' + text
 function word(name, shape, alone) {
-  return ([text, ...more], named) => {
+  return ([text, ...more], named, _all, at) => {
     const { de, ...others } = named
     if (more.length || !Object.keys(others).every((key) => harmless.test(key))) return
     if (!text) return alone && !de ? name : undefined
     // German articles add a translation, as in englisch bicycle ‚Zweirad‘.
-    return shape(name, text) + (de ? ` ‚${de}‘` : '')
+    return shape(name, text, at) + (de ? ` ‚${de}‘` : '')
   }
 }
 // `days` has the days since which the words read as they do now, `all` for the other languages.
@@ -349,15 +349,20 @@ export const local = {
   en: english,
   es: {
     ...doubts('2010-11-05'),
+    // For some years a comma stood in place of the colon.
     ...foreign(
       'lang-$',
-      colon,
+      (name, text, at) => name + (at >= '2016-04-12' && at < '2023-03-13' ? ', ' : ': ') + text,
       'en inglés|en francés|en alemán|en español|en italiano|en latín|en griego antiguo|en griego|en ruso|en japonés|en chino|en árabe|en portugués|en turco|en neerlandés|en polaco|en ucraniano',
       {
         days: {
-          all: ['2009-09-30', '2015-10-21', '2021-02-08'],
+          all: ['2009-09-30', '2015-10-21', '2016-04-12'],
+          la: ['2009-09-30', '2016-04-12', '2016-08-14'],
           grc: '2021-02-08',
+          el: ['2009-09-30', '2015-10-21', '2016-08-29'],
+          ja: ['2010-12-23', '2016-04-12', '2021-02-08'],
           zh: '2022-04-18',
+          ar: ['2009-09-30', '2016-04-12', '2017-06-30'],
         },
       },
     ),

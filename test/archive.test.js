@@ -568,7 +568,8 @@ test('templates read as they did at that time, or stay', async () => {
       'es',
       'A {{lang-fr|mot}}',
       ['2015', 'A en francés: mot'],
-      ['2018', 'A {{lang-fr|mot}}'],
+      ['2016', 'A {{lang-fr|mot}}'],
+      ['2018', 'A en francés, mot'],
       ['2023', 'A en francés: mot'],
     ],
     [

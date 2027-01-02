@@ -42,7 +42,7 @@ Name an English Wikipedia article by its title or its address. For an article in
 node src/cli.js wiki https://de.wikipedia.org/wiki/Pluto --as-of 2006-08-20 --compare 2006-09-01 --find "Pluto ist"
 ```
 
-`--find` searches the text about as readers saw it, so links, footnotes and bold type don't break up a phrase. Templates that need Wikipedia to work out their result, such as unit conversions, stay in the text as wikitext. So does a template that showed something else at that time. If a phrase occurs only in the markup of a line, as `'''Pluto''' is` does or the title of a source in a footnote, the raw line is shown and marked. Line numbers and the SHA-256 always refer to the full **wikitext**. Without `--find` you get the first lines of prose.
+`--find` searches the text about as readers saw it, so links, footnotes and bold type don't break up a phrase. Templates that need Wikipedia to work out their result, such as unit conversions, stay in the text as wikitext. So does a template that may have shown something else at that time. If a phrase occurs only in the markup of a line, as `'''Pluto''' is` does or the title of a source in a footnote, the raw line is shown and marked. Line numbers and the SHA-256 always refer to the full **wikitext**. Without `--find` you get the first lines of prose.
 
 Add `--full` to read the whole article as it was at the deadline. This is what Wikipedia said at 9:30 in New York on the day Silicon Valley Bank failed.
 
@@ -50,7 +50,7 @@ Add `--full` to read the whole article as it was at the deadline. This is what W
 node src/cli.js wiki "Silicon Valley Bank" --as-of 2023-03-10T14:30:00Z --full > bank.txt
 ```
 
-The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. The CLI does not follow redirects. It knows common templates and since when they have shown what they show today, but it does not load their old versions. If a title leads only to a redirect, as after a rename, a `note` names the article to look up. A revision documents what an editor wrote. Check primary sources for the event itself.
+The current article title selects the page history. Moves, redirects, deletions and restored or hidden revisions can affect results. The CLI does not follow redirects. It knows what common templates showed at that time, but it does not load their old versions. If a title leads only to a redirect, as after a rename, a `note` names the article to look up. A revision documents what an editor wrote. Check primary sources for the event itself.
 
 ## Locate a web capture
 
